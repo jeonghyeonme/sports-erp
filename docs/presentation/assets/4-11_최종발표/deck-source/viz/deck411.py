@@ -243,10 +243,10 @@ S.append(('load', content('load', '요구 2 · 안정성', '넘치면 빨리 거
     lead='불안정이 곧 계약 해지라서, 운영 서버에 일부러 부하를 걸어 한계를 쟀다.')))
 
 # 8 시연
-steps = [('1', '본사', '계약 현장 한눈에', '계약 상태 · 운영 실적'),
-         ('2', '회원', '앱으로 예약 · 결제', '오늘 회차 예약'),
-         ('3', '지점', '바로 받아 체크인', '혼잡도 입력 · 격리 확인'),
-         ('4', '본사', '운영 기록 → 계약', '갱신 리포트')]
+steps = [('1', '회원', '앱으로 예약 · 결제', '서초점 오늘 회차'),
+         ('2', '지점', '바로 받아 체크인', '예약 관리 · 오늘'),
+         ('3', '지점 → 본사', '자기 지점만 본다', '다른 지점 회원 검색'),
+         ('4', '본사', '운영 기록 → 계약', '마포점 갱신 리포트')]
 demo = '<div style="display:flex; gap:14px; align-items:stretch">' + ARROW.join(
     f'<div style="flex:1; display:flex; flex-direction:column; gap:12px; padding:30px 28px; background:{CARDBG}; border:2px solid {NAVY if i in (0, 3) else LINE2}; border-radius:14px">'
     f'<p style="font-family:{HEADF}; font-size:72px; font-weight:900; line-height:1; color:{NAVY}">{n}</p>{mono(who)}{h3(t, 34)}{p(d, 26)}</div>'
@@ -254,9 +254,9 @@ demo = '<div style="display:flex; gap:14px; align-items:stretch">' + ARROW.join(
 S.append(('demo', content('demo', '시연', '계약에서 운영으로, 다시 계약으로', demo
     + f'<div style="display:flex; align-items:center; gap:16px; padding:20px 28px; background:{SOFT}; border-radius:12px"><x-icon name="Globe" style="color:{NAVY}; width:30px; height:30px"></x-icon>'
     f'{p("운영 서버에서 직접 — 본사 · 지점 관리자 · 회원 세 계정으로 한 바퀴", 28, INK)}</div>',
-    '여기서 브라우저로 넘어간다(Alt+Tab). 창 A 본사(정하늘) · 창 B 서초점 관리자(김민수) · 창 C 회원 웹(이수진, 오른쪽 좁은 창). 1 본사 대시보드 계약 상태 카드·운영 실적 → 2 회원 예약하기 → 서초점 오늘 회차 → 결제 → 내 예약 → 3 지점 처리 대기 → 예약 관리(오늘) → 이수진 체크인 → 혼잡도 현장 인원 입력 → 상단 회원 찾기 "오영희"(강남점) → 없음, 본사 창에서 같은 검색 → 나옴 → 4 본사 마포점(갱신 임박) → 갱신 리포트. 시간이 남으면 노원점(종료) — 갱신·파일 올리기 막힘. 돌아와서: "방금 본 것이 첫 장의 순환입니다." 세부는 구성안 4-11 시연 흐름.',
-    '시연 7분 · 창 A 본사 · 창 B 서초점 관리자 · 창 C 회원',
-    lead='앞에서 말한 순환을 운영 서버에서 한 바퀴 돈다.')))
+    '여기서 브라우저로 넘어간다(Alt+Tab). 창 C 회원 웹(이수진, 오른쪽 좁은 창, 홈) · 창 B 서초점 관리자(김민수, 예약 관리) · 창 A 본사(정하늘, 대시보드). 넘어가기 전에: "회원 예약 한 건을 따라가다가, 마지막에 계약이 곧 끝나는 마포점으로 갑니다." 1 회원(C) 홈 내 PT → 예약하기 → 서초점 강습 → 오늘 회차 → 결제 확인 → 내 예약. "이 예약은 서초점 관리자에게 바로 갑니다." 2 지점(B) 예약 관리(오늘) → 이수진 체크인. "현장 인원도 여기서 입력합니다"(말로만). "이 관리자는 서초점만 봅니다. 다른 지점 회원을 찾으면?" 3 B 상단 회원 찾기 "오영희"(강남점) → 없음 → A 본사에서 같은 검색 → 나옴. "본사는 모든 지점을 봅니다." 4 A 대시보드 → 계약 갱신 임박 카드 → 마포점 → 갱신 리포트(운영 성과 · 서비스 품질). "이런 운영 기록이 12개월 쌓여 갱신 협상 근거가 됩니다 — 순환이 닫힙니다." 시간이 남으면 노원점(종료) — 갱신 버튼 없음, 채용 지점 목록에 없음. 세부는 구성안 4-11 시연 흐름.',
+    '시연 약 6분 · 창 C 회원 → 창 B 서초점 관리자 → 창 A 본사',
+    lead='회원 예약 한 건을 따라가다, 계약이 곧 끝나는 지점으로 돌아온다.')))
 
 # 9 RFP
 area = ''.join(f'<div style="flex:1; display:flex; flex-direction:column; gap:10px; padding:26px 28px; background:{CARDBG}; border:1px solid {LINE}; border-radius:12px">'
@@ -321,7 +321,7 @@ deck = {
     'sections': {
         'intro': {'description': '표지, 사업 구조 — 지점은 계약 현장', 'start': 'cover'},
         'design': {'description': 'RFP 핵심 두 요구와 그것을 지킨 구조 — 시스템, 지점 격리, 계약 상태, 부하', 'start': 'rfp-core'},
-        'demo': {'description': '시연 — 본사 → 회원 → 지점 → 본사', 'start': 'demo'},
+        'demo': {'description': '시연 — 회원 → 지점 → 본사', 'start': 'demo'},
         'result': {'description': '결과 — RFP 충족률, 진행률, 산출물, 마무리', 'start': 'rfp'},
     },
     'faces': {

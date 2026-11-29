@@ -36,7 +36,7 @@
       "start": "rfp-core"
     },
     "demo": {
-      "description": "시연 — 본사 → 회원 → 지점 → 본사",
+      "description": "시연 — 회원 → 지점 → 본사",
       "start": "demo"
     },
     "result": {
