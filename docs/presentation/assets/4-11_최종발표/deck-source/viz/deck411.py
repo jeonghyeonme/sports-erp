@@ -170,6 +170,20 @@ S.append(('cover', f'<section id="cover" data-transition="fade" style="backgroun
           f'<p style="font-family:{MONOF}; font-size:28px; color:{SUB}"><b>발표자</b>&#160; 박정현 &#160;&#160;·&#160;&#160; <b>시연</b>&#160; 운영 서버에서 직접</p>'
           f'<div style="flex:1"></div>{notes("최종 발표 20분 — 설명 약 8분(2~7장), 시연 7분(8장에서 브라우저로), 결과·마무리 약 3분(9~12장), 여유 2분. 프로젝트를 처음 보는 사람 기준으로 말한다.")}</section>'))
 
+# 1-2 목차
+rows = ''.join(
+    f'<div style="display:flex; align-items:center; gap:28px; padding:24px 32px; background:{CARDBG}; border:1px solid {LINE}; border-radius:12px">'
+    f'<p style="font-family:{MONOF}; font-size:28px; font-weight:700; color:{NAVY}; width:60px">{n}</p>'
+    f'<p style="font-family:{HEADF}; font-size:36px; font-weight:700; color:{INK}; width:480px; white-space:nowrap">{t_}</p><p style="font-size:28px; color:{SUB}">{d}</p></div>'
+    for n, t_, d in [('01', '사업 구조', '지점은 매장이 아니라 계약 현장'),
+                     ('02', 'RFP 핵심과 구조', '지점 격리 · 계약 상태 · 운영 부하'),
+                     ('03', '시연', '사람 · 회원 · 계약 세 사이클'),
+                     ('04', '결과', 'RFP 충족률 · 진행률 · 산출물')])
+S.append(('agenda', content('agenda', '오늘 순서', '네 부분으로 말씀드립니다',
+    f'<div style="display:flex; flex-direction:column; gap:14px">{rows}</div>',
+    '처음 보는 사람 기준으로 사업 구조부터 말하고, RFP가 가장 무겁게 요구한 두 가지를 어떤 구조로 지켰는지 보인 뒤, 운영 서버에서 시연하고, 결과 숫자로 마무리한다. 시연은 03에서 브라우저로 넘어간다.',
+    lead='사업 구조를 먼저 보고, 그 구조를 지킨 방법과 실제 동작을 차례로 본다.')))
+
 # 2 사업 구조
 S.append(('business', content('business', '사업 구조', '지점은 매장이 아니라 계약 현장이다',
     '<div style="display:flex; gap:14px; align-items:stretch">'
