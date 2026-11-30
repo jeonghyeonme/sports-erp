@@ -95,6 +95,13 @@ export async function lockStaff(tx: Tx, staffId: string): Promise<{ id: string }
 export const ACTIVE_RESERVATION_STATUSES = ['REQUESTED', 'CONFIRMED'] as const;
 
 /**
+ * 예약및결제 ADR-RSV-10 — 자리를 차지하는 예약. 활성 예약 + 체크인한(이용 완료) 예약. 정원·중복 예약 검사와
+ * 회차 예약 수(bookedCount)가 쓴다. 체크인은 회차 당일 시작 전에도 되므로(ADR-RSV-08) 완료 건을 빼면
+ * 시작 전에 자리가 다시 비어 정원을 넘겨 예약됐다(log/255). 취소·PT 잡힘·조치 대상은 여전히 활성 예약만 본다.
+ */
+export const SEAT_RESERVATION_STATUSES = ['REQUESTED', 'CONFIRMED', 'COMPLETED'] as const;
+
+/**
  * 지점 행 공유 락 — ADR-STF-07. 채용·파견 발령이 대상 지점의 계약 상태를 읽을 때 쓴다.
  * 계약 종료 전이(`BranchService.changeContractStatus`)는 같은 행을 FOR UPDATE로 잠그므로 둘이 직렬화된다:
  * 발령이 먼저 잠그면 종료 전이는 발령 커밋을 기다렸다가 그 새 파견까지 종료하고, 종료가 먼저면 발령은 커밋된

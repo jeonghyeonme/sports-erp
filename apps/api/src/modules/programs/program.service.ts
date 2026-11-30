@@ -4,7 +4,7 @@ import { ProgramResponse, ScheduleSlotResponse } from '../../common/api-response
 import { AppException } from '../../common/exceptions/app.exception';
 import { kstHoursMinutes, todayKst, toKstDateString } from '../../common/date/kst-date';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ACTIVE_RESERVATION_STATUSES } from '../../prisma/integrity';
+import { ACTIVE_RESERVATION_STATUSES, SEAT_RESERVATION_STATUSES } from '../../prisma/integrity';
 
 // RFP 강사·프로그램 게시 "종목별 강사 정보 게시" — 회원 웹이 강사 목록을 따로 부르지 않게 소개·전문 종목을 함께 싣는다
 // (방문당 호출 수 design-constants ⑩, log/114). 연락처는 싣지 않는다.
@@ -58,6 +58,7 @@ const withNames = {
 } as const;
 
 const ACTIVE = [...ACTIVE_RESERVATION_STATUSES] as Array<'REQUESTED' | 'CONFIRMED'>;
+const SEAT = [...SEAT_RESERVATION_STATUSES] as Array<'REQUESTED' | 'CONFIRMED' | 'COMPLETED'>; // ADR-RSV-10
 
 /**
  * 프로그램·회차 — D31. 원천은 DB다.
@@ -107,12 +108,12 @@ export class ProgramService {
     return row ? toProgramResponse(row) : null;
   }
 
-  /** 예약및결제 A-5 GET /programs/:id/slots?date= — bookedCount는 캐시 없이 유효 예약(REQUESTED/CONFIRMED)을 센다(예약및결제 A-3). */
+  /** 예약및결제 A-5 GET /programs/:id/slots?date= — bookedCount는 캐시 없이 자리를 차지한 예약(요청·확정·이용 완료, ADR-RSV-10)을 센다(예약및결제 A-3). */
   async listSlots(programId: string, date?: string): Promise<Array<ScheduleSlotResponse & { bookedCount: number }>> {
     if (date !== undefined && !DATE_RE.test(date)) return [];
     const rows = await this.prisma.scheduleSlot.findMany({
       where: { programId, date: date ? dateOf(date) : undefined },
-      include: { _count: { select: { reservations: { where: { status: { in: ACTIVE } } } } } },
+      include: { _count: { select: { reservations: { where: { status: { in: SEAT } } } } } },
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
     });
     return rows.map((r) => ({ ...toSlotResponse(r), bookedCount: r._count.reservations }));
@@ -120,7 +121,7 @@ export class ProgramService {
 
   /**
    * ADR-PRG-02 — 상태 전이 응답에 포함할 "오늘(KST) 이후 회차의 유효 예약" 목록. 취소·노쇼·완료 건은
-   * 관리자가 조치할 대상이 아니므로 제외한다(bookedCount와 같은 유효 예약 정의).
+   * 관리자가 조치할 대상이 아니므로 제외한다(활성 예약 — bookedCount는 완료도 센다, ADR-RSV-10).
    */
   async futureActiveReservations(programId: string): Promise<{
     count: number;

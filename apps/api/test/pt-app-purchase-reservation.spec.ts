@@ -184,6 +184,34 @@ describe('PT 회차 예약 — 예약 때 잡고 체크인 때 차감(ADR-RSV-09
     expect([403, 404]).toContain(cross.status);
   });
 
+  it('체크인(이용 완료)한 예약도 자리를 차지한다 — 정원 1 회차에 다른 회원·같은 회원 모두 다시 예약 못 하고, 회차 목록 예약 수도 1 (ADR-RSV-10, log/255)', async () => {
+    const a = await seedMember(app, 'seat-a');
+    const b = await seedMember(app, 'seat-b');
+    await givePackage(app, a.id, 3);
+    await givePackage(app, b.id, 3);
+    // 오늘 늦은 회차 — 예약은 시작 전만(ADR-RSV-05), 체크인은 당일만(ADR-RSV-08)
+    const slot = (
+      await db(app).scheduleSlot.create({
+        data: { programId: PT, date: new Date(`${todayKst()}T00:00:00Z`), startTime: '23:58', endTime: '23:59', capacity: 1 },
+      })
+    ).id;
+    const first = await reserve(app, a.token, slot);
+    expect(first.status).toBe(201);
+    const admin = await login(app, ACCOUNTS.seochoAdmin);
+    const checkIn = await request(app.getHttpServer()).patch(`${api}/reservations/${first.body.data.id}/check-in`).set('Authorization', admin);
+    expect(checkIn.status).toBe(200);
+
+    const other = await reserve(app, b.token, slot);
+    expect(other.status).toBe(409);
+    expect(other.body.error.code).toBe('SLOT_FULL');
+    const again = await reserve(app, a.token, slot);
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('ALREADY_RESERVED');
+
+    const slots = await request(app.getHttpServer()).get(`${api}/programs/${PT}/slots?date=${todayKst()}`).set('Authorization', admin);
+    expect(slots.body.data.find((s: { id: string }) => s.id === slot).bookedCount).toBe(1);
+  });
+
   it('남은 1회로 두 회차를 동시에 예약해도 정확히 하나만 성공한다(패키지 행 락)', async () => {
     const m = await seedMember(app, 'race');
     await givePackage(app, m.id, 1);
