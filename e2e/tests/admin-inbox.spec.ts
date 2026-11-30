@@ -25,6 +25,8 @@ test('지점 관리자: 대시보드 처리 대기에서 승인 대기 휴가로
   await expect(page.locator('.inbox-pill')).toBeVisible();
   const before = Number(await navBadge.innerText());
   const approvals = page.locator('div', { has: page.locator('h3', { hasText: '휴가 승인함' }) }).last();
+  // log/257 — 승인함 행에 신청자 이름이 보이고, 누르면 그 직원 상세로 갈 수 있다.
+  await expect(approvals.locator('tr', { hasText: day }).getByRole('link', { name: '박서연' })).toBeVisible();
   await approvals.locator('tr', { hasText: day }).getByRole('button', { name: '승인' }).click();
   if (before > 1) await expect(navBadge).toHaveText(String(before - 1));
   else await expect(navBadge).toHaveCount(0);

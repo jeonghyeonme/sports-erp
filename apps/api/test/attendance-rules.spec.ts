@@ -102,6 +102,17 @@ describe('근태 규칙 (D33)', () => {
     expect((await call(staffToken, 'get', `/leave-balance/${STAFF_ID}`)).body.data.usedDays).toBe(before + 3);
   });
 
+  it('지점 관리자 휴가 승인함 목록에 신청자 이름·직원 코드가 온다(log/257)', async () => {
+    const staffToken = await login(app, ACCOUNTS.seochoStaff);
+    const adminToken = await login(app, ACCOUNTS.seochoAdmin);
+    const leave = await call(staffToken, 'post', '/leave-requests', { type: 'ANNUAL', startDate: '2026-11-02', endDate: '2026-11-02' });
+    expect(leave.status).toBe(201);
+    const staff = await db(app).staff.findUniqueOrThrow({ where: { id: STAFF_ID }, select: { name: true, staffCode: true } });
+    const pending = await call(adminToken, 'get', '/leave-requests?status=PENDING');
+    const row = pending.body.data.find((r: { id: string }) => r.id === leave.body.data.id);
+    expect(row).toMatchObject({ staffId: STAFF_ID, staffName: staff.name, staffCode: staff.staffCode });
+  });
+
   it('병가 승인과 연차 반려는 잔여를 차감하지 않는다(ATT-T02, ADR-ATT-01)', async () => {
     const staffToken = await login(app, ACCOUNTS.seochoStaff);
     const adminToken = await login(app, ACCOUNTS.seochoAdmin);

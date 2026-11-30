@@ -1,5 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/use-auth';
 import { useCan } from '../lib/use-can';
@@ -173,6 +174,7 @@ export function AttendancePage() {
             <table>
               <thead>
                 <tr>
+                  <th>신청자</th>
                   <th>유형</th>
                   <th>기간</th>
                   <th>일수</th>
@@ -183,6 +185,11 @@ export function AttendancePage() {
               <tbody>
                 {pendingLeaveQuery.data!.map((r) => (
                   <tr key={r.id}>
+                    <td>
+                      {/* log/257 — 누가 신청했는지. 이름을 누르면 직원 상세(남은 연차·근태)로 간다 */}
+                      <Link to={`/staff/${r.staffId}`}>{r.staffName ?? r.staffId}</Link>
+                      {r.staffCode && ` (${r.staffCode})`}
+                    </td>
                     <td>{LEAVE_TYPE_LABEL[r.type]}</td>
                     <td>
                       {r.startDate} ~ {r.endDate}

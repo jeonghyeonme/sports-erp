@@ -385,6 +385,8 @@ export interface LeaveRequestRow {
   status: LeaveRequestStatus;
   approverId?: string;
   reviewedAt?: string;
+  staffName?: string; // 목록 응답에만(log/257)
+  staffCode?: string;
 }
 
 export interface WorkLogRow {

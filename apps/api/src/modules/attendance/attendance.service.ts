@@ -354,8 +354,9 @@ export class AttendanceService {
         status: filter.status as LeaveStatus | undefined,
       },
       orderBy: { createdAt: 'asc' },
+      include: { staff: { select: { name: true, staffCode: true } } }, // log/257 — 승인함의 신청자
     });
-    return rows.map(toLeaveResponse);
+    return rows.map((r) => ({ ...toLeaveResponse(r), staffName: r.staff.name, staffCode: r.staff.staffCode }));
   }
 
   // ADR-ATT-01 — 승인 시점에만 차감, ANNUAL만 잔여에 반영. "PENDING일 때만" 바꾸는 조건부 갱신과

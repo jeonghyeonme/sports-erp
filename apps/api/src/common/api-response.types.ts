@@ -111,6 +111,9 @@ export interface LeaveRequestResponse {
   status: LeaveRequestStatus;
   approverId?: string;
   reviewedAt?: string;
+  // log/257 — 목록(GET /leave-requests)에만 싣는다. 지점 관리자 휴가 승인함이 누가 신청했는지 보여야 한다.
+  staffName?: string;
+  staffCode?: string;
 }
 
 // 근태관리 A-3 LeaveBalance — type=ANNUAL(연차)만 이 잔여일수에 반영된다. staffId+year가 1건.
