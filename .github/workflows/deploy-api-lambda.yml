@@ -100,3 +100,29 @@ jobs:
         run: |
           aws lambda update-alias --function-name "$FN" --name "$ALIAS" --function-version "${{ steps.publish.outputs.previous }}" >/dev/null
           echo "health 실패 — 별칭 $ALIAS 를 이전 버전 ${{ steps.publish.outputs.previous }} 로 되돌렸다" >&2
+
+      # D83 — 세션 모드 풀러(D49)에서는 얼어 있는 실행 환경도 풀러 접속을 쥔다. 별칭을 옮겨도 옛 버전의 실행 환경은
+      # AWS가 정리할 때까지 남아 풀러의 세션 클라이언트 자리를 차지해, 새 버전이 부팅 중 EMAXCONNSESSION으로 실패했다
+      # (log/256). health 통과 뒤 처리 중이던 요청이 끝나길 잠깐 기다렸다가 새 버전 말고는 모두 지워 그 실행 환경을 없앤다.
+      # 되돌리기는 별칭 이동이 아니라 이전 커밋을 다시 배포한다. 권한(ListVersionsByFunction·DeleteFunction)이 없거나
+      # 지우기에 실패해도 배포는 이미 끝났으므로 경고만 남긴다.
+      - name: Delete old versions (release pooler sessions)
+        if: ${{ success() }}
+        continue-on-error: true
+        env:
+          FN: ${{ vars.LAMBDA_FUNCTION_NAME }}
+          KEEP: ${{ steps.publish.outputs.version }}
+        run: |
+          set -uo pipefail
+          sleep 60
+          VERSIONS=$(aws lambda list-versions-by-function --function-name "$FN" --query 'Versions[].Version' --output text) || {
+            echo "::warning::버전 목록을 읽지 못했다(권한 lambda:ListVersionsByFunction 확인) — 옛 버전을 지우지 않았다"; exit 1; }
+          for V in $VERSIONS; do
+            [ "$V" = '$LATEST' ] && continue
+            [ "$V" = "$KEEP" ] && continue
+            if aws lambda delete-function --function-name "$FN" --qualifier "$V" 2>/tmp/del.err; then
+              echo "옛 버전 $V 삭제"
+            else
+              echo "::warning::버전 $V 삭제 실패: $(cat /tmp/del.err)"
+            fi
+          done
