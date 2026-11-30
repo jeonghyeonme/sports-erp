@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, adminLogin, apiAs } from './helpers';
+import { ACCOUNTS, adminLogin, apiAs, kstDate } from './helpers';
 
 // D61 — 처리 대기함·배지. 직원이 휴가를 신청하면 지점 관리자 대시보드 첫 카드에 "승인 대기 휴가"가 뜨고, 누르면 근태관리로 간다.
 // 메뉴 옆 배지는 승인하면 바로 준다.
 test('지점 관리자: 대시보드 처리 대기에서 승인 대기 휴가로 바로 간다', async ({ page }) => {
   const staff = await apiAs(ACCOUNTS.seochoStaff);
-  const res = await staff.post('leave-requests', { data: { type: 'ANNUAL', startDate: '2026-12-07', endDate: '2026-12-07' } });
+  // 날짜를 고정해 두면 admin-attendance(오늘 + 7·8일)와 겹치는 주에 휴가 중복 409가 난다(log/254) — 3주 뒤로 둔다.
+  const day = kstDate(21);
+  const res = await staff.post('leave-requests', { data: { type: 'ANNUAL', startDate: day, endDate: day } });
   expect(res.status()).toBe(201);
   await staff.dispose();
 
@@ -23,7 +25,7 @@ test('지점 관리자: 대시보드 처리 대기에서 승인 대기 휴가로
   await expect(page.locator('.inbox-pill')).toBeVisible();
   const before = Number(await navBadge.innerText());
   const approvals = page.locator('div', { has: page.locator('h3', { hasText: '휴가 승인함' }) }).last();
-  await approvals.locator('tr', { hasText: '2026-12-07' }).getByRole('button', { name: '승인' }).click();
+  await approvals.locator('tr', { hasText: day }).getByRole('button', { name: '승인' }).click();
   if (before > 1) await expect(navBadge).toHaveText(String(before - 1));
   else await expect(navBadge).toHaveCount(0);
 });

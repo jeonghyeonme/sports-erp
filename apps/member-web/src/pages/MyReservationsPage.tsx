@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
-import { useLoad } from '../lib/use-load';
-import { describeError } from '../lib/errors';
+import { useLoad, useRefreshOnReturn } from '../lib/use-load';
+import { describeError, errorCode } from '../lib/errors';
 import { CANCEL_DEADLINE_HOURS, dateLabel, isBeforeCancelDeadline, slotStartMs, won } from '../lib/format';
 import { isActive } from '../lib/reservation-status';
 import { ApiEnvelope, Reservation } from '../lib/types';
@@ -13,11 +13,13 @@ import { SkeletonList } from '../components/Skeleton';
 const MAX_ROWS = 100; // api 목록 상한(D43)
 
 // 내 예약 — 호출: 목록 1회(GET /reservations, MEMBER는 서버가 본인 것만 준다) + 취소 1회(PATCH /reservations/:id/cancel).
-// 취소 응답으로 목록 항목을 바꿔 끼우고 다시 조회하지 않는다.
+// 취소 응답으로 목록 항목을 바꿔 끼우고 다시 조회하지 않는다. 다른 창에서 돌아오면 뒤에서 다시 받는다(log/254 —
+// 관리자가 그사이 체크인한 예약에 취소 버튼이 남아 있었다).
 // D43 — 목록은 쪽 단위로 오고 최근 예약부터다. 회원 한 명의 예약은 적어서 상한(100건)만큼 한 번에 받는다.
 export function MyReservationsPage() {
   const passedNotice = (useLocation().state as { notice?: string } | null)?.notice;
-  const { data, meta, error, loading, reload, mutate } = useLoad<Reservation[]>(`/reservations?limit=${MAX_ROWS}`);
+  const { data, meta, error, loading, reload, refresh, mutate } = useLoad<Reservation[]>(`/reservations?limit=${MAX_ROWS}`);
+  useRefreshOnReturn(refresh);
   const total = typeof meta?.total === 'number' ? meta.total : 0;
   const [now] = useState(() => Date.now());
   const [target, setTarget] = useState<Reservation | null>(null);
@@ -43,6 +45,13 @@ export function MyReservationsPage() {
       setNotice(cancelNotice(updated));
       closeSheet();
     } catch (err) {
+      // 이미 체크인·취소된 예약이면 시트를 닫고 목록을 새로 받아 지난 예약으로 옮긴다(log/254).
+      if (errorCode(err) === 'RESERVATION_NOT_CANCELLABLE') {
+        closeSheet();
+        setNotice('이미 이용 완료됐거나 취소된 예약이라 취소할 수 없습니다.');
+        refresh();
+        return;
+      }
       setSheetError(describeError(err, '취소하지 못했습니다. 잠시 후 다시 시도하세요.'));
     } finally {
       setCancelling(false);
