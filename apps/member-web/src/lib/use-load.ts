@@ -66,6 +66,19 @@ export function useLoad<T>(url: string | null, options?: { cacheMs?: number }) {
   }, [url, key, nonce, cacheMs]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
+  // log/254 — 보던 목록을 그대로 둔 채 뒤에서 다시 받아 바꿔 끼운다(reload는 스켈레톤으로 바뀐다).
+  // 화면으로 돌아왔을 때 쓴다 — 실패하면 보던 데이터를 그대로 둔다.
+  const refresh = useCallback(() => {
+    if (url === null) return;
+    api.get<ApiEnvelope<T>>(url).then(
+      (res) => {
+        const at = Date.now();
+        if (cacheMs) cache.set(url, { data: res.data.data, meta: res.data.meta, at });
+        setState((s) => (s.key === key ? { key, data: res.data.data, meta: res.data.meta, fetchedAt: at } : s));
+      },
+      () => {},
+    );
+  }, [url, key, cacheMs]);
   // 화면이 쓰기 응답(취소 등)을 다시 조회하지 않고 반영할 때 쓴다 — 호출 수를 아낀다.
   const mutate = useCallback((update: (data: T) => T) => {
     setState((s) => (s.data === undefined ? s : { ...s, data: update(s.data) }));
@@ -81,6 +94,23 @@ export function useLoad<T>(url: string | null, options?: { cacheMs?: number }) {
     fetchedAt: current ? state.fetchedAt : undefined,
     loading,
     reload,
+    refresh,
     mutate,
   };
+}
+
+// log/254 — 다른 창·탭에서 돌아오면(창 전환·탭 복귀) onReturn을 부른다. 관리자가 그사이 체크인·취소한 예약이
+// 회원 화면에 옛 상태(취소 버튼)로 남지 않게 한다. 회원 웹에는 실시간 푸시가 없다.
+export function useRefreshOnReturn(onReturn: () => void) {
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') onReturn();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onReturn);
+    };
+  }, [onReturn]);
 }
