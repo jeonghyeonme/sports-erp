@@ -36,7 +36,7 @@
       "start": "rfp-core"
     },
     "demo": {
-      "description": "시연 — 회원 → 지점 → 본사",
+      "description": "시연 — 사람 · 회원 · 계약 세 사이클",
       "start": "demo"
     },
     "result": {

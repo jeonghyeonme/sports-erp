@@ -168,7 +168,7 @@ S.append(('cover', f'<section id="cover" data-transition="fade" style="backgroun
           f'<h1 style="font-family:{HEADF}; font-size:176px; font-weight:900; line-height:1.05; letter-spacing:-2px; color:{INK}">스포이즘 ERP</h1>'
           f'<p style="font-size:52px; font-weight:500; color:{SUB}">최종 발표</p><p style="font-size:32px; color:{SUB}">아파트 · 오피스텔 커뮤니티 시설 위탁운영사의 본사 · 지점 · 회원 관리 시스템</p><div style="height:36px"></div>'
           f'<p style="font-family:{MONOF}; font-size:28px; color:{SUB}"><b>발표자</b>&#160; 박정현 &#160;&#160;·&#160;&#160; <b>시연</b>&#160; 운영 서버에서 직접</p>'
-          f'<div style="flex:1"></div>{notes("최종 발표 20분 — 설명 약 8분(2~7장), 시연 7분(8장에서 브라우저로), 결과·마무리 약 3분(9~12장), 여유 2분. 프로젝트를 처음 보는 사람 기준으로 말한다.")}</section>'))
+          f'<div style="flex:1"></div>{notes("최종 발표 20분 — 설명 약 7분(2~7장), 시연 약 8분(8장에서 브라우저로), 결과·마무리 약 2분(9~12장), 여유 3분. 프로젝트를 처음 보는 사람 기준으로 말한다.")}</section>'))
 
 # 2 사업 구조
 S.append(('business', content('business', '사업 구조', '지점은 매장이 아니라 계약 현장이다',
@@ -225,7 +225,9 @@ st = ''.join(f'<div style="flex:1; display:flex; flex-direction:column; gap:12px
 S.append(('contract', content('contract', '요구 2 · 계약 상태', '계약이 끝나면 새 활동이 막힌다',
     f'<div style="display:flex; gap:16px">{st}</div>'
     + cards_row([f'{mono("종료 현장에서 막히는 것", color="#B42318")}{p("신규 회원 등록 · 예약 · 게시글 작성 · 직원 채용 · 파견 발령", 28, INK)}',
-                 f'{mono("엇갈림 방지")}{p("종료를 확정하는 순간과 새 등록이 겹쳐도 하나만 성공 — 쓰기 시점에 지점 상태를 잠그고 판정", 28, INK)}']),
+                 f'{mono("엇갈림 방지")}{p("종료를 확정하는 순간과 새 등록이 겹쳐도 하나만 성공 — 쓰기 시점에 지점 상태를 잠그고 판정", 28, INK)}'])
+    + f'<div style="display:flex; align-items:center; gap:16px; padding:20px 28px; background:{SOFT}; border-radius:12px"><x-icon name="Play" style="color:{NAVY}; width:30px; height:30px"></x-icon>'
+    f'{p("시연에서 직접 — 만료된 송파점을 새 계약서로 갱신하고, 해지 합의서를 올려 종료한다", 28, INK)}</div>',
     '지점의 계약 정보는 계약 회차(갱신마다 새 회차, 계약서 파일과 함께)에 있고, 상태는 정상 · 갱신 임박 · 만료 · 종료 넷이다. 갱신 임박과 만료는 막지 않는다(현장은 계속 운영 중). 종료는 해지 합의서가 있어야 확정되고(D69), 확정되면 그 지점의 진행 중 파견을 같은 트랜잭션에서 끝낸다. 새 등록 · 예약 · 작성 · 채용 · 파견은 쓰기 트랜잭션 안에서 지점 행을 잠그고 상태를 읽어 판정한다 — 종료 확정과 동시에 와도 엇갈리지 않는다(D70). 과거 조회는 그대로 된다. 계약 쓰기는 모두 변경 이력에 남는다(D68).',
     '결정 기록 D68 · D69 · D70 · 테스트 계약 종료 차단',
     lead='계약이 운영의 전제다. 계약 상태에 따라 현장에서 할 수 있는 일이 정해진다.')))
@@ -243,20 +245,28 @@ S.append(('load', content('load', '요구 2 · 안정성', '넘치면 빨리 거
     lead='불안정이 곧 계약 해지라서, 운영 서버에 일부러 부하를 걸어 한계를 쟀다.')))
 
 # 8 시연
-steps = [('1', '회원', '앱으로 예약 · 결제', '서초점 오늘 회차'),
-         ('2', '지점', '바로 받아 체크인', '예약 관리 · 오늘'),
-         ('3', '지점 → 본사', '자기 지점만 본다', '다른 지점 회원 검색'),
-         ('4', '본사', '운영 기록 → 계약', '마포점 갱신 리포트')]
+groups = [('사람', '본사가 보내고 지점이 관리', 'A 본사 → B 지점', ['1 본사가 채용 · 서초점 파견', '2 지점이 휴가 승인']),
+          ('회원', '회원이 쓰고 지점이 받는다', 'C 회원 → B 지점 → A', ['3 앱 예약 → 체크인 → 시간표 마감', '4 지점은 자기 회원만']),
+          ('계약', '기록으로 갱신하고 종료', 'A 본사 · 송파점', ['5 갱신 리포트', '6 새 계약서로 갱신', '7 해지 합의서로 종료'])]
 demo = '<div style="display:flex; gap:14px; align-items:stretch">' + ARROW.join(
-    f'<div style="flex:1; display:flex; flex-direction:column; gap:12px; padding:30px 28px; background:{CARDBG}; border:2px solid {NAVY if i in (0, 3) else LINE2}; border-radius:14px">'
-    f'<p style="font-family:{HEADF}; font-size:72px; font-weight:900; line-height:1; color:{NAVY}">{n}</p>{mono(who)}{h3(t, 34)}{p(d, 26)}</div>'
-    for i, (n, who, t, d) in enumerate(steps)) + '</div>'
+    f'<div style="flex:1; display:flex; flex-direction:column; gap:12px; padding:28px 28px; background:{CARDBG}; border:2px solid {NAVY if i == 2 else LINE2}; border-radius:14px">'
+    f'{mono(lab)}{h3(t_, 34)}{p(win, 24)}'
+    f'<div style="display:flex; flex-direction:column; gap:6px; margin-top:6px">' + ''.join(p(s, 28, INK) for s in ss) + '</div></div>'
+    for i, (lab, t_, win, ss) in enumerate(groups)) + '</div>'
 S.append(('demo', content('demo', '시연', '계약에서 운영으로, 다시 계약으로', demo
     + f'<div style="display:flex; align-items:center; gap:16px; padding:20px 28px; background:{SOFT}; border-radius:12px"><x-icon name="Globe" style="color:{NAVY}; width:30px; height:30px"></x-icon>'
-    f'{p("운영 서버에서 직접 — 본사 · 지점 관리자 · 회원 세 계정으로 한 바퀴", 28, INK)}</div>',
-    '여기서 브라우저로 넘어간다(Alt+Tab). 창 C 회원 웹(이수진, 오른쪽 좁은 창, 홈) · 창 B 서초점 관리자(김민수, 예약 관리) · 창 A 본사(정하늘, 대시보드). 넘어가기 전에: "회원 예약 한 건을 따라가다가, 마지막에 계약이 곧 끝나는 마포점으로 갑니다." 1 회원(C) 홈 내 PT → 예약하기 → 서초점 강습 → 오늘 회차 → 결제 확인 → 내 예약. "이 예약은 서초점 관리자에게 바로 갑니다." 2 지점(B) 예약 관리(오늘) → 이수진 체크인. "현장 인원도 여기서 입력합니다"(말로만). "이 관리자는 서초점만 봅니다. 다른 지점 회원을 찾으면?" 3 B 상단 회원 찾기 "오영희"(강남점) → 없음 → A 본사에서 같은 검색 → 나옴. "본사는 모든 지점을 봅니다." 4 A 대시보드 → 계약 갱신 임박 카드 → 마포점 → 갱신 리포트(운영 성과 · 서비스 품질). "이런 운영 기록이 12개월 쌓여 갱신 협상 근거가 됩니다 — 순환이 닫힙니다." 시간이 남으면 노원점(종료) — 갱신 버튼 없음, 채용 지점 목록에 없음. 세부는 구성안 4-11 시연 흐름.',
-    '시연 약 6분 · 창 C 회원 → 창 B 서초점 관리자 → 창 A 본사',
-    lead='회원 예약 한 건을 따라가다, 계약이 곧 끝나는 지점으로 돌아온다.')))
+    f'{p("운영 서버에서 직접 — 본사 · 지점 관리자 · 회원 세 계정으로", 28, INK)}</div>',
+    '여기서 브라우저로 넘어간다(Alt+Tab). 창 A 본사(정하늘, 직원 관리) · 창 B 서초점 관리자(김민수, 직원 관리) · 창 C 회원 웹(이수진, 오른쪽 좁은 창, 홈). 미리: 직원 박서연 계정으로 휴가 신청 1건. '
+    '1 A 직원 관리 → + 직원 채용 → 서초점 · 이름 · 이메일(리허설마다 다르게) → 채용 → B 직원 관리에 방금 파견된 직원. "직원은 지점이 아니라 본사가 채용해 현장에 파견합니다." '
+    '2 B 근태관리 → 휴가 승인함(신청자 박서연) → 승인. "현장 인력의 일상 관리는 지점이 하고, 본사는 현황만 봅니다." '
+    '3 C 홈(혼잡도 카드 한마디) → 예약하기 → 서초점 오늘 회차 → 예약 → B 예약 관리 → 체크인 → 주간 시간표에서 1/1 마감. "회원이 앱으로 예약하면 현장이 바로 받습니다." '
+    '4 B 상단 회원 찾기 "오영희"(강남점) → 없음 → A 같은 검색 → 나옴. "지점은 자기 지점 회원만 봅니다." '
+    '5 A 지점 목록 → 송파점(만료) → 갱신 리포트. "기능을 보여 드리려고 한 지점에서 이어서 하겠습니다. 만료여도 운영은 막지 않습니다 — 이 운영 기록이 갱신 협상 근거입니다." '
+    '6 계약 갱신 → 계약서 PDF(demo-files) · 상대방 송파 OO아파트 입주자대표회의 · 2026-11-04 ~ 2028-11-03 → 상태 정상 · 2회차. "갱신은 새 계약서와 함께 새 회차로 쌓입니다." '
+    '7 해지 합의서 올리기 → 계약 상태 변경 → 종료 → 갱신 버튼 없음 · 파견 인력 0. "근거 문서가 있어야 종료되고, 종료되면 새 활동이 막힙니다." '
+    '시간이 남으면 게시판(본사 공지 / 지점 공지). 갱신 · 종료는 되돌릴 수 없다 — 리허설 뒤 발표 전날 재시드. 세부는 구성안 4-11.',
+    '시연 약 8분 · 창 A 본사 → B 서초점 → C 회원 → B → A',
+    lead='본사가 사람을 보내고, 회원이 쓰고, 그 운영 기록으로 계약을 갱신하고 끝낸다.')))
 
 # 9 RFP
 area = ''.join(f'<div style="flex:1; display:flex; flex-direction:column; gap:10px; padding:26px 28px; background:{CARDBG}; border:1px solid {LINE}; border-radius:12px">'
@@ -321,7 +331,7 @@ deck = {
     'sections': {
         'intro': {'description': '표지, 사업 구조 — 지점은 계약 현장', 'start': 'cover'},
         'design': {'description': 'RFP 핵심 두 요구와 그것을 지킨 구조 — 시스템, 지점 격리, 계약 상태, 부하', 'start': 'rfp-core'},
-        'demo': {'description': '시연 — 회원 → 지점 → 본사', 'start': 'demo'},
+        'demo': {'description': '시연 — 사람 · 회원 · 계약 세 사이클', 'start': 'demo'},
         'result': {'description': '결과 — RFP 충족률, 진행률, 산출물, 마무리', 'start': 'rfp'},
     },
     'faces': {
