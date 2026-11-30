@@ -168,7 +168,7 @@ S.append(('cover', f'<section id="cover" data-transition="fade" style="backgroun
           f'<h1 style="font-family:{HEADF}; font-size:176px; font-weight:900; line-height:1.05; letter-spacing:-2px; color:{INK}">스포이즘 ERP</h1>'
           f'<p style="font-size:52px; font-weight:500; color:{SUB}">최종 발표</p><p style="font-size:32px; color:{SUB}">아파트 · 오피스텔 커뮤니티 시설 위탁운영사의 본사 · 지점 · 회원 관리 시스템</p><div style="height:36px"></div>'
           f'<p style="font-family:{MONOF}; font-size:28px; color:{SUB}"><b>발표자</b>&#160; 박정현 &#160;&#160;·&#160;&#160; <b>시연</b>&#160; 운영 서버에서 직접</p>'
-          f'<div style="flex:1"></div>{notes("최종 발표 20분 — 설명 약 7분(2~7장), 시연 약 8분(8장에서 브라우저로), 결과·마무리 약 2분(9~12장), 여유 3분. 프로젝트를 처음 보는 사람 기준으로 말한다.")}</section>'))
+          f'<div style="flex:1"></div>{notes("최종 발표 20분 — 설명 약 8분(2~7장), 시연 7분(8장에서 브라우저로), 결과·마무리 약 3분(9~12장), 여유 2분. 프로젝트를 처음 보는 사람 기준으로 말한다.")}</section>'))
 
 # 2 사업 구조
 S.append(('business', content('business', '사업 구조', '지점은 매장이 아니라 계약 현장이다',
