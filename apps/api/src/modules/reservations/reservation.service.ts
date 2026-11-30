@@ -4,7 +4,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { todayKst, toKstDateString } from '../../common/date/kst-date';
 import { PageRequest, searchTerm } from '../../common/http/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ACTIVE_RESERVATION_STATUSES, lockBranchForShare, lockReservation, lockScheduleSlot } from '../../prisma/integrity';
+import { ACTIVE_RESERVATION_STATUSES, SEAT_RESERVATION_STATUSES, lockBranchForShare, lockReservation, lockScheduleSlot } from '../../prisma/integrity';
 import { PaymentResponse, ReservationResponse, ScheduleSlotResponse } from '../../common/api-response.types';
 import { heldByPTSession, lockPTSessions } from '../members/pt-holds';
 
@@ -20,6 +20,7 @@ export type ReservationView = ReservationResponse & {
 
 const RESERVATION_STATUSES: ReservationStatus[] = ['REQUESTED', 'CONFIRMED', 'CANCELLED', 'COMPLETED', 'NO_SHOW'];
 const ACTIVE = [...ACTIVE_RESERVATION_STATUSES] as ReservationStatus[];
+const SEAT = [...SEAT_RESERVATION_STATUSES] as ReservationStatus[]; // ADR-RSV-10
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 const withContext = {
@@ -125,11 +126,11 @@ export class ReservationService {
           throw new AppException('SLOT_ALREADY_STARTED', '이미 시작했거나 지난 회차는 예약할 수 없습니다.', 409);
         }
         const duplicate = await tx.reservation.findFirst({
-          where: { memberId, scheduleSlotId, status: { in: ACTIVE } },
+          where: { memberId, scheduleSlotId, status: { in: SEAT } },
           select: { id: true },
         });
         if (duplicate) throw alreadyReserved();
-        const booked = await tx.reservation.count({ where: { scheduleSlotId, status: { in: ACTIVE } } });
+        const booked = await tx.reservation.count({ where: { scheduleSlotId, status: { in: SEAT } } });
         if (booked >= locked.capacity) {
           throw new AppException('SLOT_FULL', '정원이 가득 찼습니다.', 409);
         }
