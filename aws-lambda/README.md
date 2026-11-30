@@ -116,7 +116,8 @@
     "Effect": "Allow",
     "Action": [
       "lambda:GetFunction", "lambda:GetFunctionConfiguration", "lambda:UpdateFunctionCode",
-      "lambda:PublishVersion", "lambda:GetAlias", "lambda:UpdateAlias"
+      "lambda:PublishVersion", "lambda:GetAlias", "lambda:UpdateAlias",
+      "lambda:ListVersionsByFunction", "lambda:DeleteFunction"
     ],
     "Resource": [
       "arn:aws:lambda:ap-northeast-2:<계정ID>:function:sports-erp-api",
@@ -125,6 +126,8 @@
   }]
 }
 ```
+
+`ListVersionsByFunction`·`DeleteFunction`은 배포 마지막 단계(옛 버전 삭제, [D83](../docs/decisions/D83.md))가 쓴다. health 통과 60초 뒤 새 버전 말고는 모두 지워, 얼어 있는 옛 실행 환경이 세션 풀러 자리를 쥐고 있지 않게 한다. 권한이 없으면 그 단계만 경고로 끝나고 배포는 성공이다. 되돌리기는 이전 커밋을 다시 배포한다.
 
 **GitHub 저장소 설정** — Settings → Secrets and variables → Actions:
 - [ ] Variables: `AWS_LAMBDA_DEPLOY_ROLE_ARN`(위 역할 ARN), `LAMBDA_FUNCTION_NAME`(`sports-erp-api`)
