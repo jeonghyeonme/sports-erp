@@ -9,9 +9,9 @@
 [![PostgreSQL](https://img.shields.io/badge/DB-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](docker-compose.yml)
 [![License](https://img.shields.io/badge/license-Portfolio--only-lightgrey)](#license)
 
-**📊 [2주차 진행상황 발표 자료 보기](https://claude.ai/code/artifact/cea04fa5-eabc-4b78-a55b-838a5da1a402)** — 화살표키/버튼으로 슬라이드를 넘기며 볼 수 있는 웹 발표자료입니다.
+**📊 [최종 발표 자료 보기](https://claude.ai/artifact/DHahy8x9CNFNsGn5m8qMhB)** — 사업 구조 · RFP 핵심과 구조 · 시연 · 결과(13장). 주차별 발표는 [발표 자료](#발표-자료-presentation) 표에 있습니다.
 
-**📄 산출물(원본 RFP 대응)** — [기업 분석 및 프로젝트 제안서](docs/deliverables/기업분석및제안서.docx) · [요구사항 정의서](docs/deliverables/요구사항정의서.xlsx) · [데이터 정의서](docs/deliverables/데이터정의서.xlsx) · [아키텍처 설계서](docs/deliverables/아키텍처설계서.docx) — 목록은 [원본 RFP 산출물 제출본](#원본-rfp-산출물-제출본-deliverables) 참고
+**📄 산출물(원본 RFP 대응) 8종** — 제안서 · 요구사항·데이터 정의서 · 아키텍처 설계서 · 사용자 매뉴얼 · 진행 보고서 5부 · 교육 자료 · RFP 이행 증빙 — 목록은 [원본 RFP 산출물 제출본](#원본-rfp-산출물-제출본-deliverables) 참고
 
 ---
 
@@ -22,7 +22,8 @@
 - 지점(Branch) 단위로 데이터가 격리되는 **멀티테넌시** 구조
 - 예약 정원 초과를 막는 **동시성 처리**(트랜잭션 락)
 - 실 PG 대신 **모의 결제 모듈**로 재현한 결제 상태 전이(대기→승인→환불)
-- 시설별 **혼잡도 5단계 게시**(관리자 수동 보정 — 자동 계산은 향후 확장)
+- 시설별 **혼잡도 5단계 게시**(진행 중 강습 예약 + 현장 인원 입력으로 자동 판정, ADR-FAC-05)
+- 위탁계약 회차·상태에 따라 현장 업무가 열리고 닫히는 **계약 순환**(갱신 리포트·해지 합의서, D68~D71·D81)
 
 ## 기술 스택
 
@@ -45,18 +46,23 @@ apps/
   member-web/   React + Vite — 회원 모바일 웹(/m/, D41)
   member-app/   네이티브 앱은 만들지 않음 — 회원 기능은 member-web(D40). README만 있음
 packages/
-  types/        클라이언트-서버가 공유하는 타입
+  web-shared/   admin-web·member-web 공유 코드(값 타입·비밀번호 규칙·느린 요청 알림·본문 필터, D78)
+e2e/            화면 자동 테스트(Playwright, D59)·작업 단계 측정
+loadtest/       k6 부하·스트레스·회복 시나리오(운영 Lambda 대상)
+scripts/        doc-check(문서 검사) · deliverables/(산출물 생성기) · 라이선스 보고서
+aws-lambda/     Lambda 배포 런북·환경 변수 스크립트(D37)
+cloudflare-worker/  엣지 Worker(정적 자산 + API 프록시 + rate limit)
 docs/
   STATUS.md       지금 상태와 다음 할 일 (세션 시작점)
   domains/        도메인 9개 — 도메인당 문서 1개(요구사항 → Driver → ADR → 검증 → 부록 레퍼런스)
   architecture/   도메인에 안 걸리는 횡단 규칙(공유 엔티티·정합성·KST 날짜·설계 상수 등)
   decisions/      횡단 결정 기록 D1~ (결정 하나에 파일 하나)
   process/        작업 방법론(RFP 분류·우선순위·도메인 사이클 템플릿)
-  log/            진행 기록 (한 건에 파일 하나) · 트러블슈팅
+  log/            진행 기록 (주 단위 파일 안에 번호 붙은 기록, D79) · 트러블슈팅
   reference/      원본 RFP·요구사항추적표·차별화전략·기업 분석
   design/         admin-web 디자인 시스템
-  presentation/   주간 발표 자료(지침·구성안·덱 소스)
-  deliverables/   원본 RFP 산출물 제출본(Word·Excel — scripts/deliverables/로 재생성)
+  presentation/   주간·최종 발표 자료(지침·구성안·덱 소스·시연 문서)
+  deliverables/   원본 RFP 산출물 제출본(Word·Excel·PDF — scripts/deliverables/로 재생성)
 ```
 
 ## 문서
@@ -83,21 +89,21 @@ docs/
 | # | 문서 | 내용 |
 |---|---|---|
 | 4-0 | [발표자료 공통 지침](docs/presentation/4-0_발표자료_공통지침.md) | 주간 진행상황 발표를 만드는 순서·내용 원칙·슬라이드 디자인 규칙·캡처 규칙 — 발표자료 작성 시 먼저 읽을 것 |
-| 4-1 | [발표자료 핸드오프](docs/presentation/4-1_발표자료_핸드오프.md) | 진행상황 발표 준비용 핸드오프 요약 — 발표자료 작성 시에만 갱신 |
+| 4-1 | [발표자료 핸드오프](docs/presentation/4-1_발표자료_핸드오프.md) | 1주차 발표(2026-09-07) 핸드오프 요약 — 당시 덱 PPT `docs/presentation/assets/4-1_1주차발표/1주차발표_2026-09-07.pptx`(18장) |
 | 4-2 | [2주차 발표 슬라이드 구성](docs/presentation/4-2_2주차발표_슬라이드구성.md) | [배포된 발표자료 보기](https://claude.ai/code/artifact/cea04fa5-eabc-4b78-a55b-838a5da1a402) |
 | 4-3 | [3주차 발표 슬라이드 구성](docs/presentation/4-3_3주차발표_슬라이드구성.md) | 덱 제작 완료본(29장) — 산출물 3종과 도메인 9개별 구조·구현 화면. 덱 소스는 `docs/presentation/assets/4-3_3주차발표/deck-source/` |
 | 4-4 | [4주차 발표 슬라이드 구성](docs/presentation/4-4_4주차발표_슬라이드구성.md) | 트래픽·인프라 관점 재검토 후보 이슈 + D23→D24→D26 결정 타임라인 — [배포된 발표자료 보기](https://claude.ai/artifact/HGeWH6auvL1k9TjjCo31Hk) |
 | 4-5 | [종합 발표 슬라이드 구성](docs/presentation/4-5_종합발표_슬라이드구성.md) | Proposal·요구사항·데이터·설계·기술스택(AI) + 4주차 이후 진행 내역(39장) — [배포된 발표자료 보기](https://claude.ai/artifact/M6jdRHTH54pfGy884PiyxG) |
 | 4-6 | [6주차 발표 슬라이드 구성](docs/presentation/4-6_6주차발표_슬라이드구성.md) | 9/28~10/11 진행(회원 앱·RFP 요구·핵심 규칙·성능) + 계약 상태별 5곳 고밀도화 계획(23장) — [배포된 발표자료 보기](https://claude.ai/artifact/Tk7TD8yx1bWthxvGsVHxpQ) |
-| 4-7 | [중간발표 슬라이드 구성](docs/presentation/4-7_중간발표_슬라이드구성.md) | 파트 A 6주차 이후 개발 완료분 6장 + 파트 B 본론 15장(개요·설계·RFP 추적 현황·검증과 운영) + 마무리, 22장·약 20분·교수·평가자. 구성안만, 덱 미제작 |
+| 4-7 | [중간발표 슬라이드 구성](docs/presentation/4-7_중간발표_슬라이드구성.md) | 중간보고서 덱 55장(맞물림 지도·시나리오·설계·RFP 추적·검증과 운영) — [발표자료 보기](https://claude.ai/artifact/M2NBGeZcaBdTgkT1msjwQb), 생성기 `assets/4-7_중간발표/deck-source/viz/deck47.js` |
 | 4-8 | [11주차 발표 슬라이드 구성](docs/presentation/4-8_11주차발표_슬라이드구성.md) | 10주차 발표 이후 — 사용감(작업 단계 측정·빠른 찾기·화면 안 순서)·목록 일관화·문서 파일·운영 실적 차트·RFP 충족률 산정 변경(81% → 94%), 21장·15분 — [발표자료 보기](https://claude.ai/artifact/XVecKCuRR2Js23EYSAgDVk) |
 | 4-9 | [12주차 발표 슬라이드 구성](docs/presentation/4-9_12주차발표_슬라이드구성.md) | 11주차 발표 이후 — 계약 갱신 리포트(D81)·산출물 8종 재생성·검증 공백 보강과 좁은 화면 넘침·전체 진행률 84%(D80), 16장·15분 — [발표자료 보기](https://claude.ai/artifact/XE6YHQsgbGyPxvbKt4vbM2) |
 | 4-10 | [13주차 발표 슬라이드 구성](docs/presentation/4-10_13주차발표_슬라이드구성.md) | 12주차 발표 이후 — 비정상 접근 테스트·운영 부하·스트레스·회복 재측정·운영에서 써 보며 고친 것(확인 시트·재시드·PT 흐름·관리자 화면)·진행률 91%, 18장·15분 — [발표자료 보기](https://claude.ai/artifact/SsVt82tXqZVNUrigqD5WuG) |
-| 4-11 | [최종 발표 슬라이드 구성](docs/presentation/4-11_최종발표_슬라이드구성.md) | **덱 1차본 12장**(검증·AI·배운 것 일단 제외) — 20분(시연 7분). 시연 = 본사 → 회원 → 지점 → 본사로 계약·운영 순환 한 바퀴, 강의실 컴퓨터 한 대 창 배치·준비 점검 |
+| 4-11 | [최종 발표 슬라이드 구성](docs/presentation/4-11_최종발표_슬라이드구성.md) | 13장·20분 — 사업 구조 · RFP 핵심과 구조(격리·부하·계약) · 시연(사람·회원·계약 세 사이클, 송파점 갱신 → 해지, 약 8분) · 결과 — [발표자료 보기](https://claude.ai/artifact/DHahy8x9CNFNsGn5m8qMhB), 시연용 계약서·해지 합의서 `assets/4-11_최종발표/demo-files/` |
 
 ### 원본 RFP 산출물 제출본 (deliverables/)
 
-다른 문서를 참조하지 않는 자기완결형 Word·Excel 문서입니다. 근거는 "기반 문서"에 있고, 산출물은 `scripts/deliverables/`의 스크립트가 저장소에서 생성합니다(손으로 고치지 않음). 옛 HTML 산출물 두 개(기업 분석 자료·개발 작업계획서)는 2026-10-05 아래 Word 문서로 대체했습니다(git 이력 `9c154ec`).
+다른 문서를 참조하지 않는 자기완결형 Word·Excel·PDF 문서입니다. 근거는 "기반 문서"에 있고, 산출물은 `scripts/deliverables/`의 스크립트가 저장소에서 생성합니다(손으로 고치지 않음). 옛 HTML 산출물 두 개(기업 분석 자료·개발 작업계획서)는 2026-10-05 아래 Word 문서로 대체했습니다(git 이력 `9c154ec`).
 
 | # | 산출물 | 내용 | 기반 문서 |
 |---|---|---|---|
@@ -105,6 +111,10 @@ docs/
 | — | [아키텍처 설계서](docs/deliverables/아키텍처설계서.docx) (Word) | 시스템 구성 · 소프트웨어 구조 · 인증·인가 · 데이터 · 핵심 흐름 · 배포·운영 · 성능·용량 · 결정 이력 · 남은 과제 | [시스템 개요](docs/architecture/system-overview.md), [D37](docs/decisions/D37.md) — `scripts/deliverables/architecture.js`로 생성 |
 | — | [요구사항 정의서](docs/deliverables/요구사항정의서.xlsx) (Excel) | 요구사항 총괄 · RFP 추적 · 도메인 9개 탭(사용자 스토리·원문 요구·불변규칙·기능 명세·설계 결정) · 미구현 · 범위 제외 | `scripts/deliverables/requirements.py`가 도메인 문서·[요구사항추적표](docs/reference/요구사항추적표.md)·실제 API 라우트에서 생성 |
 | — | [데이터 정의서](docs/deliverables/데이터정의서.xlsx) (Excel) | 테이블 목록 · 컬럼 정의 · 관계 · 코드 정의 · 인덱스 · DB 규칙(CHECK·트리거) | `scripts/deliverables/data_definition.py`가 `schema.prisma`·마이그레이션 SQL에서 생성 |
+| — | [사용자 매뉴얼](docs/deliverables/사용자매뉴얼.docx) (Word) | 역할별(본사·지점 관리자·직원·회원) 화면 사용 순서와 캡처 | `scripts/deliverables/manual.js`(캡처 `capture-manual.mjs`) |
+| — | 진행 보고서 5부 (Word) — [1 분석·설계](docs/deliverables/진행보고서_1_분석설계.docx) · [2 실DB 전환·배포](docs/deliverables/진행보고서_2_실DB전환_배포.docx) · [3 기능 구현·RFP](docs/deliverables/진행보고서_3_기능구현_RFP.docx) · [4 테스트·검증](docs/deliverables/진행보고서_4_테스트_검증.docx) · [5 완성·산출물](docs/deliverables/진행보고서_5_완성_산출물.docx) | 단계별 진행 경위·결정·검증 | 진행 기록·결정 기록 — `scripts/deliverables/progress-reports.js` |
+| — | [교육 자료(빠른 시작)](docs/deliverables/교육자료_빠른시작.pdf) (PDF, [docx](docs/deliverables/교육자료_빠른시작.docx)) | 현장 직원용 빠른 시작 안내 | 도메인 문서·화면 |
+| — | [RFP 이행 증빙](docs/deliverables/RFP이행증빙.pdf) (PDF) | RFP 조항별 충족 판정과 근거 | [요구사항추적표](docs/reference/요구사항추적표.md) §3 — `scripts/deliverables/rfp-evidence.js` |
 
 ## 시작하기
 
@@ -112,14 +122,12 @@ docs/
 # 1. Node 20 이상 확인 (.nvmrc 참고)
 node -v
 
-# 2. 루트에서 워크스페이스 전체 설치 (admin-web, api, types 한번에)
+# 2. 루트에서 워크스페이스 전체 설치 (api, admin-web, member-web, web-shared, e2e 한번에)
 npm install
 
-# 3. 환경변수 파일 준비
-cp .env.example .env
+# 3. 환경변수 파일 준비 (api만 필요 — 웹은 .env.development의 /api/v1 프록시를 쓴다)
 cp apps/api/.env.example apps/api/.env
-cp apps/admin-web/.env.example apps/admin-web/.env
-# 각 .env의 비밀번호/시크릿 값은 로컬용으로 직접 채워주세요.
+# .env의 비밀번호/시크릿 값은 로컬용으로 직접 채워주세요.
 
 # 4. PostgreSQL 실행 (Docker)
 npm run db:up
@@ -127,6 +135,7 @@ npm run db:up
 # 5. Prisma 클라이언트 생성 + 최초 마이그레이션
 npm run prisma:generate
 npm run prisma:migrate
+npm run seed:demo --workspace=apps/api   # 시연 데이터(지점 5곳, 실행일 기준 지난 90일·앞으로 3주)
 
 # 6. 개발 서버 실행 (터미널 2개)
 npm run dev:api     # http://localhost:3000/api/v1/health
@@ -139,7 +148,7 @@ npm run dev:web     # http://localhost:5173
 
 | 구성 요소 | 위치 | 설정 문서 |
 |---|---|---|
-| api | AWS Lambda(서울, Function URL, 별칭 `live`) — `dev` push 시 [deploy-api-lambda.yml](.github/workflows/deploy-api-lambda.yml)이 배포. Render는 2026-10-06 일시정지했고 롤백은 Lambda 별칭으로 한다 | [aws-lambda/README.md](aws-lambda/README.md) |
+| api | AWS Lambda(서울, Function URL, 별칭 `live`) — `dev` push 시 [deploy-api-lambda.yml](.github/workflows/deploy-api-lambda.yml)이 배포(health 실패면 이전 버전으로 자동 복귀, 성공하면 옛 버전 삭제 — [D83](docs/decisions/D83.md)). 되돌리기는 이전 커밋 재배포. Render는 2026-10-06 일시정지 | [aws-lambda/README.md](aws-lambda/README.md) |
 | admin-web·member-web + 앞단 프록시 | Cloudflare Worker(정적 자산 + API 프록시 + rate limit, SPA 404는 `not_found_handling`으로 처리). 배포는 수동(`npm run build:web` → `wrangler deploy`) | [cloudflare-worker/README.md](cloudflare-worker/README.md) |
 | DB | Supabase Postgres(서울) — 무료 프로젝트는 7일 미사용 시 일시정지되니 시연 전 한 번 깨워 둘 것 | `.env.example`, [진행 기록 044~050](docs/log/README.md)(시드 적용 절차) |
 
@@ -150,8 +159,10 @@ npm run dev:web     # http://localhost:5173
 - [x] 9개 도메인 API + 관리자 웹 화면, 실DB(Prisma·Supabase) 전환(D26~D36)
 - [x] 회원 모바일 웹(로그인·예약·모의 결제·공지·혼잡도·내 정보·가입/연동, D41)
 - [x] 배포: Cloudflare Worker + AWS Lambda + Supabase, 운영 k6 실측(D42·D50)
-- [ ] RFP 미구현 항목(인사 변경 신청 승인·교육자료 첨부·업무지원 요청 등 — 요구사항추적표 §2-3)
-- [ ] 시연 데이터 고밀도화(STATUS)
+- [x] RFP 충족률 59/59 = 100%(해당 없음 10·의도적 제외 3을 분모에서 뺌, [D82](docs/decisions/D82.md) — 요구사항추적표 §3)
+- [x] 시연 데이터 고밀도화(계약 상태별 5곳, D58)
+- [x] 산출물 8종·최종 발표
+- [ ] 최종 제출(제출 조건 확정 뒤) · 원격 작업 브랜치 정리 · `dev` → `main` 병합(완성본, D39)
 
 ## License
 

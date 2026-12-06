@@ -123,7 +123,8 @@ writeFileSync(join(OUT, DIRS.report, '여기에_넣을_것.txt'), `중간보고�
 다 넣었으면 이 파일은 지운다.
 `);
 writeFileSync(join(OUT, DIRS.weekly, '여기에_넣을_것.txt'), `발표에 쓴 덱을 PDF로 내보내 넣는다(파일 이름 예: 3주차_발표자료.pdf).
-  1주차(9/7)·2주차(9/14) — 당시 PPT(저장소 docs/presentation/스포이즘 ERP_1.pptx가 어느 주차인지 확인)
+  1주차(9/7) — 당시 PPT docs/presentation/assets/4-1_1주차발표/1주차발표_2026-09-07.pptx(18장)
+  2주차(9/14) https://claude.ai/code/artifact/cea04fa5-eabc-4b78-a55b-838a5da1a402
   3주차(9/21)  https://claude.ai/artifact/GBiFad42sswiYAs82BUqLU
   4주차(9/28)  https://claude.ai/artifact/HGeWH6auvL1k9TjjCo31Hk
   종합(10/5)   https://claude.ai/artifact/M6jdRHTH54pfGy884PiyxG

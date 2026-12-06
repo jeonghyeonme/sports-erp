@@ -65,7 +65,7 @@
 **버전과 별칭**:
 - [ ] 버전 → "새 버전 발행"(버전 1, 예제 코드 상태)
 - [ ] 별칭 → 이름 **`live`** → 버전 1
-- 이후 배포는 워크플로가 새 버전을 발행하고 `live`를 옮긴다. 롤백은 `live`를 이전 버전으로 되돌리면 된다.
+- 이후 배포는 워크플로가 새 버전을 발행하고 `live`를 옮긴다. health가 실패하면 `live`가 이전 버전으로 자동으로 돌아가고, 성공하면 옛 버전은 지운다(D83). 그래서 성공한 배포를 되돌리려면 이전 커밋을 다시 배포한다.
 
 ## 3. 진입점과 동시 실행 상한
 
@@ -157,7 +157,7 @@
   cd cloudflare-worker && npx wrangler deploy --secrets-file ~/worker-secrets.json; rm ~/worker-secrets.json
   ```
   - 기존 배포에 `API_ORIGIN`이 secret이 아닌 일반 변수로 남아 있어 충돌 에러가 나면, Cloudflare 대시보드 → Worker → Settings → Variables and Secrets에서 그 변수를 지우고 다시 실행한다(이 경우는 아직 확인되지 않았다).
-  - (전환 당시 절차) 되돌릴 때는 `API_ORIGIN`만 Render 주소로 바꿔 같은 방법으로 다시 배포한다. **지금은 해당 없음** — Render는 2026-10-06 일시정지됐고 D26 코드에 멈춰 있어 롤백 대상이 아니다. 지금의 롤백은 Lambda 별칭 `live`를 이전 버전으로 되돌린다(§2 끝·§8).
+  - (전환 당시 절차) 되돌릴 때는 `API_ORIGIN`만 Render 주소로 바꿔 같은 방법으로 다시 배포한다. **지금은 해당 없음** — Render는 2026-10-06 일시정지됐고 D26 코드에 멈춰 있어 롤백 대상이 아니다. 지금의 되돌리기는 이전 커밋 재배포다(옛 버전은 배포 뒤 지운다, D83).
 - [ ] Worker 주소에서 화면이 뜨고 로그인이 되는지 확인한다(데모 계정 `kim.minsu@spoism.example` / `demo-password-1234`).
 
 ## 6. 워밍·관측·비용 안전장치
@@ -195,7 +195,7 @@
 
 ## 8. 전환 후 정리
 
-- [x] Render `sports-erp-api` 일시정지(Suspend) — 2026-10-06 완료(docs/log/075). Render는 D26 코드에 멈춰 있어 롤백 대상이 아니다. 롤백은 Lambda 별칭으로 한다.
+- [x] Render `sports-erp-api` 일시정지(Suspend) — 2026-10-06 완료(docs/log/075). Render는 D26 코드에 멈춰 있어 롤백 대상이 아니다. 되돌리기는 이전 커밋 재배포(D83).
 - [ ] Render `sports-erp-web`(이미 일시정지, D25로 폐기)은 대시보드에서 삭제해도 된다.
 
 ## 승인 대기
