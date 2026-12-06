@@ -214,7 +214,7 @@
 - **Render 무료 웹 서비스는 공유·스로틀링되는 CPU를 쓴다 — 이게 단순 "느림"이 아니라 D24가 다루는 자기강화형 지연 폭증의 근본 원인이다.**
 - `apps/admin-web`이 `BrowserRouter`(히스토리 모드)를 쓰므로 `apps/admin-web/public/_redirects`(`/* /index.html 200`)가 없으면 새로고침 시 404가 난다 — Cloudflare Pages/Netlify 문법이지만 Render Static Site도 같은 `_redirects` 문법을 지원한다고 알려져 있어 파일은 그대로 재사용했다(실제 새로고침 동작은 아직 브라우저로 재확인 안 함 — 다음 확인 대상)
 - 첫 배포에서 `NODE_ENV=production`이 `npm install`의 devDependencies 설치를 건너뛰게 만들어 `nest: not found`로 빌드가 실패했었다 — `NPM_CONFIG_PRODUCTION=false`로 수정(`docs/log/` §30)
-- Render 대시보드에서의 빌드 커맨드·환경변수 설정은 리포 안의 파일([render.yaml](../../render.yaml))만으로 전부 재현되지 않는다 — Render는 Blueprint(`render.yaml`) 동기화 기능이 있지만, 이번 배포는 MCP 툴로 직접 만들어서 `render.yaml`은 "재현용 기록"으로만 맞춰뒀고 실제 서비스는 Blueprint sync로 연결돼 있지 않다 — 계정 접근 권한이 있는 사람만 대시보드에서 재현/변경 가능하다는 한계가 있다
+- Render 대시보드에서의 빌드 커맨드·환경변수 설정은 리포 안의 파일(`render.yaml` — 2026-12-06 삭제, git 이력)만으로 전부 재현되지 않는다 — Render는 Blueprint(`render.yaml`) 동기화 기능이 있지만, 이번 배포는 MCP 툴로 직접 만들어서 `render.yaml`은 "재현용 기록"으로만 맞춰뒀고 실제 서비스는 Blueprint sync로 연결돼 있지 않다 — 계정 접근 권한이 있는 사람만 대시보드에서 재현/변경 가능하다는 한계가 있다
 
 **대안 및 미채택 사유**: API를 Vercel/Cloudflare Workers 같은 서버리스 플랫폼에 올리는 안도 검토했으나, NestJS는 데코레이터·`reflect-metadata` 기반의 상시 구동 서버 모델이라 서버리스 어댑터(`serverless-http` 등)를 추가로 감싸야 해서 "가장 가볍게"라는 기준에 안 맞았다(Vercel MCP 커넥터도 `list_projects`/`get_deployment` 같은 조회·디버깅 툴뿐이라 애초에 생성 자체가 안 됐다). Railway는 이전엔 무료였지만 지금은 가입 시 1회성 크레딧만 주고 이후 과금되어 "유지비용 없음" 조건에서 탈락시켰다. Fly.io는 Dockerfile과 `fly.toml`/flyctl CLI를 직접 다뤄야 해서 Render 대비 설정 부담이 컸다. DB는 Neon도 후보였으나 사용자가 Supabase를 지정해 그대로 따랐다. Cloudflare Pages는 위 "변경 이력"대로 도구 한계로 이번엔 미채택 — 커넥터가 아니라 CLI(`wrangler`)나 대시보드 수작업으로 접근하면 여전히 유효한 대안이라, 나중에 재검토 대상으로 남겨둔다.
 
