@@ -1,7 +1,7 @@
 // 최종 제출 폴더 조립 — 중간 제출(pack-midterm.mjs, D67)과 같은 모양: 한 폴더에 모으고 압축은 사용자가 한다.
 //   node scripts/deliverables/pack-final.mjs [출력 폴더]   → 기본 ./최종제출 (저장소에는 올리지 않는다 — .gitignore)
 //   node scripts/deliverables/pack-final.mjs <이미 만든 폴더> --outputs-only
-//     → 02·04와 README.txt만 다시 만든다. 사용자가 PDF를 채운 01(최종 발표)·03(주차별 발표자료)은 건드리지 않는다.
+//     → 02·04와 README.txt만 다시 만든다. 사용자가 PDF를 채운 01(최종 보고서)·03(주차별 발표자료)은 건드리지 않는다.
 // 저장소에 있는 것(산출물, RFP 이행 증빙, 부하 측정 원본, 시연 문서, 1주차 PPT)은 복사한다. 아티팩트로만 있는 발표 덱은
 // 사용자가 PDF로 내보내 넣는다 — 폴더마다 무엇을 넣을지 안내 파일에 적는다(log/260).
 // 산출물을 고쳤다면 먼저 각 생성기(scripts/deliverables/*)로 다시 만든 뒤 이 스크립트를 돌린다.
@@ -18,7 +18,7 @@ const OUTPUTS_ONLY = args.includes('--outputs-only');
 const OUT = args.find((a) => !a.startsWith('--')) ?? join(ROOT, '최종제출');
 
 const DIRS = {
-  final: '01_최종발표',
+  report: '01_최종보고서',
   evidence: '02_증빙자료',
   weekly: '03_주차별발표자료',
   outputs: '04_산출물',
@@ -37,9 +37,9 @@ const EVIDENCE_FILES = [
   [join(PRES, LOAD_DIR, 'k6-2026-11-22-legacy.txt'), '운영부하측정_2026-11-22/k6-legacy.txt', '같은 측정, 10월 측정과 같은 조회 4종(비교용)'],
   [join(PRES, LOAD_DIR, 'loadtest.json'), '운영부하측정_2026-11-22/loadtest.json', '측정 구간·결과·통과 기준 정리(발표 숫자의 원천)'],
 ];
-// 최종 발표에 쓴 시연 문서(저장소에 있음)
+// 14주차(최종) 발표 시연에서 올린 문서(저장소에 있음) — 증빙자료에 둔다
 const DEMO_FILES = ['송파점_위탁운영계약서_2회차_시연용.pdf', '송파점_해지합의서_시연용.pdf'].map((n) => [
-  join(PRES, 'assets/4-11_최종발표/demo-files', n), `시연에_쓴_문서/${n}`]);
+  join(PRES, 'assets/4-11_최종발표/demo-files', n), `14주차_시연에_쓴_문서/${n}`]);
 // 주차별 발표 — [이름, 날짜, 아티팩트 주소 또는 저장소 파일]
 const WEEKLY = [
   ['1주차', '9/7', { file: join(PRES, 'assets/4-1_1주차발표/1주차발표_2026-09-07.pptx'), as: '01_1주차_발표자료.pptx' }],
@@ -53,8 +53,10 @@ const WEEKLY = [
   ['11주차', '11/9', 'https://claude.ai/artifact/XVecKCuRR2Js23EYSAgDVk'],
   ['12주차', '11/16', 'https://claude.ai/artifact/XE6YHQsgbGyPxvbKt4vbM2'],
   ['13주차', '11/23', 'https://claude.ai/artifact/SsVt82tXqZVNUrigqD5WuG'],
+  ['14주차_최종발표', '12/1주', 'https://claude.ai/artifact/DHahy8x9CNFNsGn5m8qMhB'],
 ];
-const FINAL_DECK = 'https://claude.ai/artifact/DHahy8x9CNFNsGn5m8qMhB';
+// 최종 보고서 덱(구성안 docs/presentation/4-12_최종보고서_슬라이드구성.md) — 만든 뒤 주소를 넣는다
+const REPORT_DECK = '(제작 중 — 주소는 구성안 4-12)';
 
 // 빠진 파일·목록에 없는 산출물이 있으면 멈춘다(빠뜨리거나 잘못 넣지 않게)
 const need = [
@@ -84,6 +86,7 @@ for (const d of Object.values(DIRS)) mkdirSync(join(OUT, d), { recursive: true }
 
 // 02 증빙자료
 for (const [from, rel] of EVIDENCE_FILES) put(from, DIRS.evidence, rel);
+for (const [from, rel] of DEMO_FILES) put(from, DIRS.evidence, rel);
 writeFileSync(join(OUT, DIRS.evidence, '읽어보기.txt'), `이 폴더는 "한 것"을 확인할 수 있는 근거다.
 
 ${EVIDENCE_FILES.map(([, rel, d]) => `- ${rel}\n    ${d}`).join('\n')}
@@ -94,7 +97,7 @@ ${EVIDENCE_FILES.map(([, rel, d]) => `- ${rel}\n    ${d}`).join('\n')}
 - 결정 기록(왜 그렇게 만들었나): 저장소 docs/decisions/ · 도메인별 설계와 검증 현황: docs/domains/
 - 진행 기록(무슨 일이 있었나): docs/log/
 
-부하 측정 숫자의 해석(실제 처리량 역산 등)은 최종 발표 덱 "넘치면 빨리 거절하고 곧 돌아온다" 장과 노트에 있다.
+부하 측정 숫자의 해석(실제 처리량 역산 등)은 14주차(최종) 발표 덱 "넘치면 빨리 거절하고 곧 돌아온다" 장과 노트에 있다.
 `);
 // 04 산출물
 for (const [dir, , , , files] of GROUPS) for (const [n] of files) put(join(SRC, n), DIRS.outputs, join(dir, n));
@@ -112,23 +115,23 @@ writeFileSync(join(OUT, 'README.txt'), `스포이즘 ERP — 최종 제출 묶�
 기준일 ${today}
 
 아파트·오피스텔 커뮤니티 시설 위탁운영사를 위한 다지점 관리 시스템. 제안요청서(RFP)를 받아
-분석·설계·구현·검증까지 진행했다. 처음 보신다면 01의 최종 발표 자료 하나로 전체 맥락(사업 구조,
-RFP 핵심을 지킨 구조, 시연 흐름, 결과)을 볼 수 있고, 나머지는 그 근거다.
+분석·설계·구현·검증까지 진행했다. 처음 보신다면 01의 최종 보고서 하나로 전체 맥락(사업 구조, 설계,
+RFP 이행 현황, 검증, 진행 경과)을 볼 수 있고, 나머지는 그 근거다.
 
 ────────────────────────────────────────
-${DIRS.final}
-  최종발표.pdf — 최종 발표 덱(13장): 사업 구조 · RFP 핵심과 구조(지점 격리·운영 부하·계약 상태) ·
-  시연(사람·회원·계약 세 사이클) · 결과(RFP 충족률·진행률·산출물).
-  시연에_쓴_문서/ — 시연에서 올린 계약서·해지 합의서(시연용 견본, 실제 계약 아님).
+${DIRS.report}
+  최종보고서.pdf — 혼자 넘겨 읽는 슬라이드 보고서. 들어가며 · 맥락 · 설계 · RFP 이행 현황 ·
+  확인 · 진행 경과 · 마무리. 맥락만 보시려면 Ⅱ장까지 읽으면 된다.
 
 ${DIRS.evidence}
   ${EVIDENCE} — 제안요청서 72조항마다 원문, 이행 상태, 구현한 것, 결정 기록, 실제 화면.
     충족률 100%는 해당 없음 10조항·의도적 제외 3조항을 분모에서 뺀 59/59다(전체 72조항 기준 82%).
   운영부하측정_2026-11-22/ — 운영 서버에 직접 건 부하·스트레스·회복 측정의 원본 출력.
+  14주차_시연에_쓴_문서/ — 최종 발표 시연에서 올린 계약서·해지 합의서(시연용 견본, 실제 계약 아님).
   읽어보기.txt — 저장소에서 확인할 수 있는 근거(소스, 자동 테스트, 결정·진행 기록)의 위치.
 
 ${DIRS.weekly}
-  1주차(9/7)부터 13주차(11/23)까지 발표에 실제로 쓴 자료(중간보고서 포함, ${WEEKLY.length}개).
+  1주차(9/7)부터 14주차(최종 발표)까지 발표에 실제로 쓴 자료(중간보고서 포함, ${WEEKLY.length}개).
 
 ${DIRS.outputs} — 제안요청서 산출물 표(p.7)의 항목마다 한 폴더(+ 과업4 매뉴얼).
   [ ] 안은 RFP 이행 증빙의 조항 번호와 이행 상태다.
@@ -147,13 +150,12 @@ ${GROUPS.map(([dir, rfp, st, , files]) => `  ${dir}/   [${st}]\n      ${rfp}\n${
 `);
 
 if (OUTPUTS_ONLY) {
-  console.log(`다시 만듦: ${DIRS.evidence}/, ${DIRS.outputs}/, README.txt — ${DIRS.final}·${DIRS.weekly}은 그대로`);
+  console.log(`다시 만듦: ${DIRS.evidence}/, ${DIRS.outputs}/, README.txt — ${DIRS.report}·${DIRS.weekly}은 그대로`);
   process.exit(0);
 }
-// 01 최종 발표 — 시연 문서는 복사, 덱 PDF는 사용자가 내보내 넣는다
-for (const [from, rel] of DEMO_FILES) put(from, DIRS.final, rel);
-writeFileSync(join(OUT, DIRS.final, '여기에_넣을_것.txt'), `최종 발표 덱을 PDF로 내보내 "최종발표.pdf"로 넣는다.
-덱: ${FINAL_DECK} (Share › Export › PDF)
+// 01 최종 보고서 — 덱 PDF는 사용자가 내보내 넣는다
+writeFileSync(join(OUT, DIRS.report, '여기에_넣을_것.txt'), `최종 보고서 덱을 PDF로 내보내 "최종보고서.pdf"로 넣는다.
+덱: ${REPORT_DECK} (Share › Export › PDF)
 다 넣었으면 이 파일은 지운다.
 `);
 // 03 주차별 — 저장소에 있는 것은 복사, 아티팩트는 사용자가 내보낸다
@@ -166,5 +168,5 @@ ${WEEKLY.map(([name, date, s], i) => typeof s === 'object'
 다 넣었으면 이 파일은 지운다.
 `);
 console.log(`작성: ${OUT}`);
-console.log(`  ${DIRS.final}/ 시연 문서 ${DEMO_FILES.length}개, ${DIRS.evidence}/ ${EVIDENCE_FILES.length}개, ${DIRS.weekly}/ 1주차 PPT, ${DIRS.outputs}/ ${GROUPS.length}개 폴더 ${OUTPUTS.length + EXTRA_OUTPUTS.length}개 파일, README.txt`);
-console.log(`  사용자가 채울 곳: ${DIRS.final}/ (최종발표.pdf), ${DIRS.weekly}/ (아티팩트 덱 ${WEEKLY.filter(([, , s]) => typeof s !== 'object').length}개 PDF)`);
+console.log(`  ${DIRS.evidence}/ ${EVIDENCE_FILES.length + DEMO_FILES.length}개, ${DIRS.weekly}/ 1주차 PPT, ${DIRS.outputs}/ ${GROUPS.length}개 폴더 ${OUTPUTS.length + EXTRA_OUTPUTS.length}개 파일, README.txt`);
+console.log(`  사용자가 채울 곳: ${DIRS.report}/ (최종보고서.pdf), ${DIRS.weekly}/ (아티팩트 덱 ${WEEKLY.filter(([, , s]) => typeof s !== 'object').length}개 PDF)`);
