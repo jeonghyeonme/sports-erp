@@ -1,15 +1,18 @@
 /**
- * 시드 스크립트 — docs/00_공통설계서.md SHEET 04(가상 회사 시나리오) 데이터를 그대로 재현합니다.
+ * 시드 스크립트 — src/fixtures/*-fixtures.ts(시드 원천, 가상 회사 시나리오)를 그대로 재현합니다.
  * 등장인물: 정하늘(본사) · 김민수(서초점장) · 박서연(트레이너/강사) · 이수진(회원)
  *
  * 실행: npm run prisma:seed --workspace=apps/api  (package.json의 prisma.seed 설정 참고)
  */
 import { PrismaClient, Role, PricingType, ProgramStatus, AgeGroup, FacilityType, CongestionSource, CodeSequenceKind, MemberStatus, EnrollmentStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { allBranchRecords } from '../src/mock-data/branch-fixtures';
-import { staffSeed } from '../src/mock-data/staff-fixtures';
-import { catalogSeed } from '../src/mock-data/catalog-fixtures';
-import { memberSeed } from '../src/mock-data/member-fixtures';
+import { allBranchRecords } from '../src/fixtures/branch-fixtures';
+import { staffSeed } from '../src/fixtures/staff-fixtures';
+import { catalogSeed } from '../src/fixtures/catalog-fixtures';
+import { memberSeed } from '../src/fixtures/member-fixtures';
+import { documentSeed } from '../src/fixtures/document-fixtures';
+import { assetSeed } from '../src/fixtures/asset-fixtures';
+import { postSeed } from '../src/fixtures/post-fixtures';
 
 const prisma = new PrismaClient();
 
@@ -18,7 +21,7 @@ const DEMO_PASSWORD = 'demo-password-1234'; // 로컬 시연용. 실제 배포�
 async function main() {
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
 
-  // ── 지점 — D29: mock과 같은 원천(branch-fixtures.ts)에서 98개 전부 ──────────────
+  // ── 지점 — D29: mock과 같은 원천(branch-fixtures.ts)에서 83개 전부(D40) ──────────────
   // 예전엔 서초·강남 2개를 여기 따로 적어 계약 종료일 등이 mock과 달랐다. 이제 지점의 원천은 DB이고,
   // mock에는 계약 필드를 뺀 이름표 사본만 남는다(test/branch-parity.spec.ts가 둘이 같은지 검증).
   // update에도 같은 값을 넣어 시드를 다시 돌리면 지점이 원천과 다시 맞춰지게 한다.
@@ -30,16 +33,23 @@ async function main() {
       region: b.region,
       standardCheckInTime: b.standardCheckInTime,
       cancellationDeadlineHours: b.cancellationDeadlineHours,
-      contractPartner: b.contractPartner,
-      contractStartAt: new Date(`${b.contractStartAt}T00:00:00Z`),
-      contractEndAt: b.contractEndAt ? new Date(`${b.contractEndAt}T00:00:00Z`) : null,
       contractStatus: b.contractStatus,
     };
     await prisma.branch.upsert({ where: { id: b.id }, update: data, create: { id: b.id, ...data } });
+    // D69 — 계약은 1회차로. 계약서 파일은 없다(로컬 저장소는 메모리라 시드가 파일을 넣어 둘 수 없다 — 화면에서 올린다).
+    const round = {
+      partner: b.contractPartner,
+      startAt: new Date(`${b.contractStartAt}T00:00:00Z`),
+      endAt: new Date(`${b.contractEndAt}T00:00:00Z`),
+    };
+    await prisma.contractRound.upsert({
+      where: { branchId_roundNo: { branchId: b.id, roundNo: 1 } },
+      update: round,
+      create: { branchId: b.id, roundNo: 1, ...round },
+    });
   }
-  const seocho = { id: 'branch-seocho' };
 
-  // ── 직원·파견·관리자 계정 — D30: 원천은 DB, mock은 앱이 뜰 때 여기서 미러를 채운다 ─────────
+  // ── 직원·파견·관리자 계정 — D30: 원천은 DB, (D36 이후 mock 미러 없음) ─────────
   // 히어로 id는 예전 mock 값 그대로다(아직 mock인 회원 담당 직원 등이 이 id를 가리킴).
   // update에도 같은 값을 넣어 시드를 다시 돌리면 원천과 다시 맞춰지게 한다(비밀번호·활성 여부 포함).
   const staffData = staffSeed();
@@ -75,8 +85,6 @@ async function main() {
     };
     await prisma.staffAssignment.upsert({ where: { id: as.id }, update: data, create: { id: as.id, ...data } });
   }
-  const hqAccount = { id: 'account-haneul' };
-  const minsuAccount = { id: 'account-minsu' };
 
   // ── 채번 시퀀스 — D28/DI-03, D30 ────────────────────────
   // 번호를 직접 박아 넣은 직원·회원만큼 시퀀스를 올려 둔다. 안 그러면 allocateBranchCode의 첫 채번이
@@ -101,9 +109,20 @@ async function main() {
     const cur = memberSeq.get(key);
     memberSeq.set(key, { branchId: mb.branchId, prefix: m[1], lastValue: Math.max(cur?.lastValue ?? 0, Number(m[2])) });
   }
+  // 자산은 "{코드}-A" prefix별 최대 순번(D35) — 시드 번호와 첫 채번이 충돌하지 않게(data-integrity §5).
+  const assets = assetSeed();
+  const assetSeq = new Map<string, { branchId: string; prefix: string; lastValue: number }>();
+  for (const a of assets) {
+    const m = /^(.+-A)(\d+)$/.exec(a.assetCode);
+    if (!m) throw new Error(`시드 자산번호 형식 오류: ${a.assetCode}`);
+    const key = `${a.branchId}|${m[1]}`;
+    const cur = assetSeq.get(key);
+    assetSeq.set(key, { branchId: a.branchId, prefix: m[1], lastValue: Math.max(cur?.lastValue ?? 0, Number(m[2])) });
+  }
   for (const seq of [
     ...[...staffSeq.values()].map((v) => ({ ...v, kind: CodeSequenceKind.STAFF })),
     ...[...memberSeq.values()].map((v) => ({ ...v, kind: CodeSequenceKind.MEMBER })),
+    ...[...assetSeq.values()].map((v) => ({ ...v, kind: CodeSequenceKind.ASSET })),
   ]) {
     await prisma.codeSequence.upsert({
       where: { branchId_kind_prefix: { branchId: seq.branchId, kind: seq.kind, prefix: seq.prefix } },
@@ -154,6 +173,7 @@ async function main() {
       pricingType: p.pricingType as PricingType,
       price: p.price,
       capacity: p.capacity ?? null,
+      ptPackageSessions: p.ptPackageSessions ?? null,
       status: p.status as ProgramStatus,
       startDate: dateOf(p.startDate),
       endDate: p.endDate ? dateOf(p.endDate) : null,
@@ -222,31 +242,58 @@ async function main() {
   }
   const sujinMember = { id: 'member-sujin' };
 
-  // ── 게시판 ────────────────────────────────────────
-  await prisma.post.create({
-    data: {
-      scope: 'HQ_TO_BRANCH',
-      branchId: null, // 전체 지점 공지
-      authorId: hqAccount.id,
-      category: 'TRAINING_MATERIAL',
-      title: 'ERP 시스템 사용 매뉴얼 안내',
-      content: '전 지점 팀장급 직원 대상 ERP 사용법 매뉴얼을 게시판에 업로드했습니다.',
-      publishedAt: new Date('2026-08-20'), // D27 — DB 기본값 없음(@db.Date)
-    },
-  });
+  // ── 문서 — D34: 원천은 DB(document-fixtures.ts). update에도 같은 값을 넣어 다시 돌리면 원천과 맞춰진다 ─────
+  for (const d of documentSeed()) {
+    const data = {
+      category: d.category,
+      branchId: d.branchId ?? null,
+      relatedStaffId: d.relatedStaffId ?? null,
+      title: d.title,
+      fileUrl: d.fileUrl,
+      fileType: d.fileType ?? null,
+      fileSize: d.fileSize ?? null,
+      uploadedBy: d.uploadedBy,
+      retentionUntil: d.retentionUntil ? new Date(`${d.retentionUntil}T00:00:00Z`) : null,
+      createdAt: new Date(d.createdAt),
+    };
+    await prisma.document.upsert({ where: { id: d.id }, update: data, create: { id: d.id, ...data } });
+  }
 
-  await prisma.post.create({
-    data: {
-      scope: 'BRANCH_TO_MEMBER',
-      branchId: seocho.id,
-      authorId: minsuAccount.id,
-      category: 'EVENT',
-      title: '9월 아침 요가 이벤트 안내',
-      content: '9월 한 달간 아침 요가 신규 회원 20% 할인 이벤트를 진행합니다.',
-      publishedAt: new Date('2026-08-28'),
-      visibleToMember: true,
-    },
-  });
+  // ── 자산 — D35: 원천은 DB(asset-fixtures.ts). update에도 같은 값을 넣어 다시 돌리면 원천과 맞춰진다 ─────
+  for (const a of assets) {
+    const data = {
+      assetCode: a.assetCode,
+      branchId: a.branchId,
+      name: a.name,
+      category: a.category,
+      assetType: a.assetType,
+      acquiredAt: new Date(`${a.acquiredAt}T00:00:00Z`),
+      acquisitionCost: a.acquisitionCost,
+      usefulLifeYears: a.usefulLifeYears ?? null,
+      status: a.status,
+      quantity: a.quantity,
+      location: a.location ?? null,
+      note: a.note ?? null,
+    };
+    await prisma.asset.upsert({ where: { id: a.id }, update: data, create: { id: a.id, ...data } });
+  }
+
+  // ── 게시판 — D36: 원천은 DB(post-fixtures.ts). 예전엔 무작위 uuid로 create해 mock id와 달랐고 다시 돌리면 두 벌이 됐다 ─────
+  for (const p of postSeed()) {
+    const data = {
+      scope: p.scope,
+      branchId: p.branchId ?? null,
+      authorId: p.authorId,
+      category: p.category,
+      title: p.title,
+      content: p.content,
+      viewCount: p.viewCount,
+      publishedAt: new Date(`${p.publishedAt}T00:00:00Z`),
+      visibleToMember: p.visibleToMember,
+      createdAt: new Date(p.createdAt),
+    };
+    await prisma.post.upsert({ where: { id: p.id }, update: data, create: { id: p.id, ...data } });
+  }
 
   // ── 혼잡도 스냅샷 + 체크인 ─────────────────────────
   await prisma.facilityCheckIn.create({

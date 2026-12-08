@@ -1,0 +1,92 @@
+{
+  "v": 5,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-08T00:46:56Z"
+  },
+  "lists": "css",
+  "format": {
+    "v": 1,
+    "shared": [
+      "project/deck.css"
+    ]
+  },
+  "title": "스포이즘 ERP 최종보고서",
+  "order": [
+    "cover",
+    "summary",
+    "ctx-business",
+    "ctx-scope",
+    "ctx-map",
+    "scn-hq",
+    "scn-branch",
+    "scn-member",
+    "arch-rules",
+    "arch-contract",
+    "arch-concurrency",
+    "arch-system",
+    "rfp-count",
+    "rfp-func",
+    "rfp-system",
+    "rfp-tasks",
+    "verify-tests",
+    "verify-load",
+    "verify-usage",
+    "verify-incident",
+    "prog-timeline",
+    "prog-before-mid",
+    "after-features",
+    "after-quality",
+    "after-final",
+    "end-promises",
+    "end-gap",
+    "end-learned",
+    "ai-method",
+    "demo"
+  ],
+  "sections": {
+    "intro": {
+      "description": "Ⅰ 들어가며 — 표지, 한 장 요약",
+      "start": "cover"
+    },
+    "context": {
+      "description": "Ⅱ 맥락 — 사업 구조, 만든 것, 맞물림 지도, 본사·지점·회원의 하루",
+      "start": "ctx-business"
+    },
+    "design": {
+      "description": "Ⅲ 설계 — 규칙 셋, 계약 문서, 동시 요청, 권한과 시스템",
+      "start": "arch-rules"
+    },
+    "rfp": {
+      "description": "Ⅳ RFP 이행 — 판정 방법과 영역별 요약",
+      "start": "rfp-count"
+    },
+    "verify": {
+      "description": "Ⅴ 확인 — 자동 테스트, 운영 부하, 써 보며 고친 것, 장애 대응",
+      "start": "verify-tests"
+    },
+    "progress": {
+      "description": "Ⅵ 진행 경과 — 타임라인, 중간보고까지, 중간보고 뒤",
+      "start": "prog-timeline"
+    },
+    "closing": {
+      "description": "Ⅶ 마무리 — 약속한 것, 한계, 배운 것, AI 방식, 직접 써 보기",
+      "start": "end-promises"
+    }
+  },
+  "faces": {
+    "gothic-a1": {
+      "family": "Gothic A1",
+      "href": "https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800;900&display=swap"
+    },
+    "noto-sans-kr": {
+      "family": "Noto Sans KR",
+      "href": "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
+    },
+    "jetbrains-mono": {
+      "family": "JetBrains Mono",
+      "href": "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    }
+  },
+  "designSystems": []
+}

@@ -1,0 +1,64 @@
+{
+  "v": 5,
+  "attachments": {},
+  "createdOnFiles": {
+    "at": "2026-11-28T12:24:30Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "faces": {
+    "gothic-a1": {
+      "family": "Gothic A1",
+      "href": "https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;500;700;800;900&display=swap"
+    },
+    "jetbrains-mono": {
+      "family": "JetBrains Mono",
+      "href": "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    },
+    "noto-sans-kr": {
+      "family": "Noto Sans KR",
+      "href": "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap"
+    }
+  },
+  "format": {
+    "shared": [
+      "project/deck.css"
+    ],
+    "v": 1
+  },
+  "lists": "css",
+  "order": [
+    "cover",
+    "agenda",
+    "business",
+    "rfp-core",
+    "system",
+    "isolation",
+    "load",
+    "contract",
+    "demo",
+    "rfp",
+    "progress",
+    "deliverables",
+    "closing"
+  ],
+  "sections": {
+    "demo": {
+      "description": "시연 — 사람 · 회원 · 계약 세 사이클",
+      "start": "demo"
+    },
+    "design": {
+      "description": "RFP 핵심 두 요구와 그것을 지킨 구조 — 시스템, 지점 격리, 계약 상태, 부하",
+      "start": "rfp-core"
+    },
+    "intro": {
+      "description": "표지, 사업 구조 — 지점은 계약 현장",
+      "start": "cover"
+    },
+    "result": {
+      "description": "결과 — RFP 충족률, 진행률, 산출물, 마무리",
+      "start": "rfp"
+    }
+  },
+  "title": "스포이즘 ERP 최종 발표"
+}

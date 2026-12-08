@@ -1,14 +1,16 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AxiosError } from 'axios';
 import { api } from '../lib/api';
-import { apiErrorMessage, useApiList } from '../lib/use-api-list';
+import { apiErrorMessage, useApiList, ApiError } from '../lib/use-api-list';
 import { groupByBranch } from '../lib/group-by-branch';
 import { CollapsibleBranchSection } from '../components/CollapsibleBranchSection';
 import { Modal } from '../components/Modal';
 import { useAuth } from '../lib/use-auth';
+import { useCan } from '../lib/use-can';
 import { ApiEnvelope, FacilityRow, FacilityType } from '../lib/types';
 
+import { useToast } from '../lib/use-toast';
+import { ConfirmModal } from '../components/ConfirmModal';
 const AUTO_EXPAND_THRESHOLD = 3;
 
 const TYPE_LABEL: Record<FacilityType, string> = {
@@ -29,10 +31,13 @@ function formatFreshness(lastUpdatedAt: string): string {
   return `${Math.floor(hours / 24)}일 전 갱신`;
 }
 
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
+// RFP 혼잡도 "실시간 혹은 최대 30분 이내 반영" — 예약 인원은 조회 때 자동으로 더하지만(ADR-FAC-05) 현장 인원은
+// 관리자 입력이라 30분이 지나면 다시 입력하라고 알린다(log/114).
+const STALE_MINUTES = 30;
+function isStale(lastUpdatedAt: string): boolean {
+  return Date.now() - new Date(lastUpdatedAt).getTime() > STALE_MINUTES * 60000;
 }
+
 
 interface FacilityForm {
   name: string;
@@ -70,7 +75,7 @@ function FacilityFormFields({ form, onChange }: { form: FacilityForm; onChange: 
         <input
           type="number"
           min={1}
-          value={form.capacity}
+          value={form.capacity} inputMode="numeric"
           onChange={(e) => onChange({ ...form, capacity: e.target.value })}
           required
         />
@@ -81,15 +86,17 @@ function FacilityFormFields({ form, onChange }: { form: FacilityForm; onChange: 
 
 function CreateFacilityModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [form, setForm] = useState<FacilityForm>(EMPTY_FORM);
 
-  const createMutation = useMutation<FacilityRow, AxiosError<ApiErrorBody>, FacilityForm>({
+  const createMutation = useMutation<FacilityRow, ApiError, FacilityForm>({
     mutationFn: async (dto) => {
       const payload = { name: dto.name, type: dto.type, capacity: Number(dto.capacity) };
       return (await api.post<ApiEnvelope<FacilityRow>>('/facilities', payload)).data.data!;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['facilities'] });
+      toast.success('시설을 등록했습니다.');
       onClose();
     },
   });
@@ -126,15 +133,17 @@ function CreateFacilityModal({ onClose }: { onClose: () => void }) {
 
 function EditFacilityModal({ facility, onClose }: { facility: FacilityRow; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [form, setForm] = useState<FacilityForm>(toEditForm(facility));
 
-  const updateMutation = useMutation<FacilityRow, AxiosError<ApiErrorBody>, FacilityForm>({
+  const updateMutation = useMutation<FacilityRow, ApiError, FacilityForm>({
     mutationFn: async (dto) => {
       const payload = { name: dto.name, type: dto.type, capacity: Number(dto.capacity) };
       return (await api.patch<ApiEnvelope<FacilityRow>>(`/facilities/${facility.id}`, payload)).data.data!;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['facilities'] });
+      toast.success('시설 정보를 저장했습니다.');
       onClose();
     },
   });
@@ -171,25 +180,29 @@ function EditFacilityModal({ facility, onClose }: { facility: FacilityRow; onClo
 
 function ManageableFacilityCard({ facility, canManage }: { facility: FacilityRow; canManage: boolean }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [manualCount, setManualCount] = useState('');
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
-  const correctMutation = useMutation<FacilityRow, AxiosError<ApiErrorBody>, number>({
+  const correctMutation = useMutation<FacilityRow, ApiError, number>({
     mutationFn: async (currentCount) =>
       (await api.post<ApiEnvelope<FacilityRow>>(`/facilities/${facility.id}/congestion/manual`, { currentCount }))
         .data.data!,
-    onSuccess: () => {
+    onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['facilities'] });
       setManualCount('');
+      toast.success(`현장 인원을 ${updated.currentCount}명으로 입력했습니다(예약 포함 ${updated.totalCount}명, ${updated.level}단계).`);
     },
   });
 
   // ADR-FAC-02 — 물리 삭제 대신 isActive 토글로 운영 중단/재개(소프트 삭제 원칙). PATCH 하나로 양방향 처리.
-  const toggleActiveMutation = useMutation<FacilityRow, AxiosError<ApiErrorBody>, boolean>({
+  const toggleActiveMutation = useMutation<FacilityRow, ApiError, boolean>({
     mutationFn: async (isActive) =>
       (await api.patch<ApiEnvelope<FacilityRow>>(`/facilities/${facility.id}`, { isActive })).data.data!,
-    onSuccess: () => {
+    onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['facilities'] });
+      toast.success(updated.isActive ? `'${updated.name}'을(를) 다시 운영합니다.` : `'${updated.name}'을(를) 운영 중단했습니다.`);
     },
   });
 
@@ -199,10 +212,9 @@ function ManageableFacilityCard({ facility, canManage }: { facility: FacilityRow
     correctMutation.mutate(Number(manualCount));
   }
 
+  // D74 — 운영 중단 확인(브라우저 confirm 대신)
   function deactivate() {
-    if (window.confirm(`'${facility.name}'을(를) 운영 중단 처리하시겠습니까? "운영 중단" 탭에서 다시 활성화할 수 있습니다.`)) {
-      toggleActiveMutation.mutate(false);
-    }
+    setConfirmDeactivate(true);
   }
 
   function reactivate() {
@@ -218,49 +230,67 @@ function ManageableFacilityCard({ facility, canManage }: { facility: FacilityRow
       <div className="stat-row">
         <span>현재 인원</span>
         <strong>
-          {facility.currentCount} / {facility.capacity}명
+          {facility.totalCount} / {facility.capacity}명
         </strong>
       </div>
       <div className="congestion-bar">
         <div
           className="congestion-bar-fill"
-          style={{ width: `${Math.min(100, (facility.currentCount / facility.capacity) * 100)}%` }}
+          style={{ width: `${Math.min(100, (facility.totalCount / facility.capacity) * 100)}%` }}
         />
+      </div>
+      <div className="stat-row" style={{ marginTop: 4 }}>
+        <span style={{ fontSize: 12, color: '#6b7280' }}>
+          진행 중 강습(예약) {facility.reservedCount}명 + 현장 {facility.currentCount}명
+        </span>
       </div>
       <div className="stat-row" style={{ marginTop: 8 }}>
         <span>혼잡도 단계</span>
         <strong>{facility.level} / 5</strong>
       </div>
       <div className="stat-row" style={{ marginTop: 4 }}>
-        <span style={{ fontSize: 12, color: '#6b7280' }}>{formatFreshness(facility.lastUpdatedAt)}</span>
+        <span style={{ fontSize: 12, color: '#6b7280' }}>현장 인원 {formatFreshness(facility.lastUpdatedAt)}</span>
       </div>
+      {facility.isActive && isStale(facility.lastUpdatedAt) && (
+        <div className="forbidden-note" style={{ marginTop: 6 }}>
+          현장 인원이 {STALE_MINUTES}분 넘게 갱신되지 않았습니다. 다시 입력해 주세요(RFP 30분 이내 반영).
+        </div>
+      )}
 
       {canManage && facility.isActive && (
         <>
+          {/* 현장 인원 입력과 시설 관리 버튼을 두 줄로 — 한 줄에 넣으면 카드 폭(약 230px)이 모자라
+              버튼 글자가 한 글자씩 세로로 쌓였다(log/212 발견, log/241) */}
           <form className="action-row" style={{ marginTop: 12 }} onSubmit={submitCorrection}>
             <input
               type="number"
               min={0}
-              placeholder="인원 수동 보정"
-              value={manualCount}
+              placeholder="예약 외 현장 인원" aria-label="예약 외 현장 인원"
+              value={manualCount} inputMode="numeric"
               onChange={(e) => setManualCount(e.target.value)}
-              style={{ width: 120 }}
+              style={{ flex: 1, minWidth: 0 }}
             />
-            <button type="submit" className="btn-secondary" disabled={correctMutation.isPending}>
-              보정
+            <button type="submit" className="btn-secondary" style={{ whiteSpace: 'nowrap' }} disabled={correctMutation.isPending}>
+              입력
             </button>
-            <button type="button" className="btn-secondary" onClick={() => setEditing(true)}>
+          </form>
+          <p style={{ fontSize: 12, color: '#6b7280', marginTop: 6, marginBottom: 0 }}>
+            예약 인원은 진행 중인 회차에서 자동으로 더해집니다. 여기에는 예약 없이 이용 중인 인원만 넣으세요.
+          </p>
+          <div className="action-row" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn-secondary" style={{ whiteSpace: 'nowrap' }} onClick={() => setEditing(true)}>
               정보 수정
             </button>
             <button
               type="button"
               className="btn-secondary"
+              style={{ whiteSpace: 'nowrap' }}
               onClick={deactivate}
               disabled={toggleActiveMutation.isPending}
             >
               운영 중단
             </button>
-          </form>
+          </div>
           {toggleActiveMutation.isError && (
             <div className="forbidden-note" style={{ marginTop: 8 }}>
               {apiErrorMessage(toggleActiveMutation.error)}
@@ -271,9 +301,6 @@ function ManageableFacilityCard({ facility, canManage }: { facility: FacilityRow
               {apiErrorMessage(correctMutation.error)}
             </div>
           )}
-          <p style={{ fontSize: 12, color: '#6b7280', marginTop: 6, marginBottom: 0 }}>
-            자동 계산이 붙기 전까지는 이 값이 조회 화면에 그대로 노출됩니다.
-          </p>
         </>
       )}
 
@@ -301,13 +328,32 @@ function ManageableFacilityCard({ facility, canManage }: { facility: FacilityRow
       )}
 
       {editing && <EditFacilityModal facility={facility} onClose={() => setEditing(false)} />}
+      {confirmDeactivate && (
+        <ConfirmModal
+          title="시설 운영 중단"
+          confirmLabel="운영 중단"
+          danger
+          pending={toggleActiveMutation.isPending}
+          onClose={() => setConfirmDeactivate(false)}
+          onConfirm={() => toggleActiveMutation.mutate(false, { onSettled: () => setConfirmDeactivate(false) })}
+        >
+          <p style={{ marginTop: 0 }}>
+            <strong>{facility.name}</strong>을(를) 운영 중단 처리할까요?
+          </p>
+          <p className="page-desc">"운영 중단" 탭에서 다시 운영할 수 있습니다.</p>
+        </ConfirmModal>
+      )}
     </div>
   );
 }
 
 export function FacilitiesPage() {
   const { user } = useAuth();
-  const canCreate = user?.role === 'BRANCH_ADMIN';
+  const can = useCan();
+  const isBranchAdmin = user?.role === 'BRANCH_ADMIN';
+  // D60 — 등록은 시설 입력, 인원 입력·운영 상태는 시설 수정 권한
+  const canCreate = isBranchAdmin && can('facility', 'CREATE');
+  const canUpdate = isBranchAdmin && can('facility', 'UPDATE');
   // ADR-FAC-02 — 운영중단(isActive=false) 시설은 기본 목록에 안 나오므로, 되돌릴 수 있는 사람(BRANCH_ADMIN)만
   // 탭으로 전환해 볼 수 있게 한다. 목록 자체는 항상 activeTab 기준 하나만 보여준다(뒤섞지 않음).
   const [activeTab, setActiveTab] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
@@ -332,8 +378,8 @@ export function FacilitiesPage() {
         <div>
           <h2>시설 · 혼잡도</h2>
           <p className="page-desc" style={{ marginBottom: 0 }}>
-            08문서 기준입니다. 실제로는 5분 주기 자동계산(Phase 2)이지만 지금은 BRANCH_ADMIN이 수동으로 보정한
-            값이 그대로 노출됩니다. 지점별로 묶어서 보여줍니다(98개 지점 규모 대응 — 지점명으로 검색해 좁혀보세요).
+            혼잡도는 진행 중인 강습의 예약 인원(자동)과 지점이 입력한 현장 인원을 더한 값입니다(ADR-FAC-05). 지점별로
+            묶어서 보여줍니다(지점이 많으면 지점명으로 검색해 좁혀보세요).
           </p>
         </div>
         {canCreate && activeTab === 'ACTIVE' && (
@@ -343,7 +389,7 @@ export function FacilitiesPage() {
         )}
       </div>
 
-      {canCreate && (
+      {canUpdate && (
         <div className="wf-tab-row" style={{ display: 'flex', gap: 4, margin: '14px 0' }}>
           <button
             className={activeTab === 'ACTIVE' ? 'filter-chip active' : 'filter-chip'}
@@ -397,7 +443,7 @@ export function FacilitiesPage() {
                 <ManageableFacilityCard
                   key={f.id}
                   facility={f}
-                  canManage={canCreate && f.branchId === user?.branchId}
+                  canManage={canUpdate && f.branchId === user?.branchId}
                 />
               ))}
             </div>

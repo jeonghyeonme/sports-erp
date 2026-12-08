@@ -1,38 +1,32 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
-import { AllExceptionsFilter } from '../../src/common/filters/all-exceptions.filter';
-import { MOCK_DEMO_PASSWORD, MockDataService } from '../../src/mock-data/mock-data.service';
+import { configureApp } from '../../src/app.setup';
+import { DEMO_PASSWORD } from '../../src/fixtures/demo-password';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
 /**
- * 실제 서버(main.ts)와 같은 전역 설정으로 앱을 띄운다. main.ts의 bootstrap()은 listen까지 하므로
- * 재사용할 수 없어 설정을 여기에 복제했다 — main.ts의 전역 prefix/pipe/filter를 바꾸면 같이 바꿀 것.
+ * 실제 서버(main.ts)·Lambda(lambda.ts)와 같은 전역 설정으로 앱을 띄운다 — 셋 다 configureApp()을 부른다(D37 결정 5).
  *
- * MockDataService는 인메모리 상태를 가지므로, 테스트 간 오염을 막기 위해 스위트마다 새 앱을 띄운다.
- * AppModule은 PrismaModule을 import하지 않아 DB 없이 부팅된다.
+ * D36부터 모든 도메인의 원천이 DB라(MockDataService 제거) 테스트 간 격리는 워커 DB 재생성(resetWorkerDb)이 맡는다.
+ * 앱은 여전히 스위트(또는 테스트)마다 새로 띄운다 — 인증 토큰 등 앱 인스턴스 상태를 섞지 않기 위해서다.
  */
 export async function createApp(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication();
-  app.setGlobalPrefix('api/v1');
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-  app.useGlobalFilters(new AllExceptionsFilter());
-  await app.init();
+  const app = configureApp(moduleRef.createNestApplication());
+  // 임의 포트로 미리 연다. 열지 않은 서버를 넘기면 supertest가 요청마다 같은 서버를 열고, 끝난 요청이 닫아 버려
+  // 동시 요청(Promise.all) 중 나머지가 ECONNRESET으로 간헐 실패했다(post-rules 동시 조회 20건, log/102).
+  await app.listen(0, '127.0.0.1');
   return app;
 }
 
-export function mockData(app: INestApplication): MockDataService {
-  return app.get(MockDataService);
-}
-
-/** DB가 원천인 도메인(지점·직원·시설·강사·프로그램·회차·회원·예약·결제)의 상태는 여기로 읽고 쓴다. */
+/** 모든 도메인의 원천은 DB다(D36) — 테스트의 상태 확인·준비는 여기로 읽고 쓴다. */
 export function db(app: INestApplication): PrismaService {
   return app.get(PrismaService);
 }
 
-// 시드된 데모 계정 (mock-data.service.ts). 서초점 소속 3명, 강남점 관리자, 본사 관리자.
+// 시드된 데모 계정(fixtures/*-fixtures.ts). 서초점 소속 3명, 강남점 관리자, 본사 관리자.
 export const ACCOUNTS = {
   superAdmin: 'jeong.haneul@spoism.example',
   seochoAdmin: 'kim.minsu@spoism.example',
@@ -47,7 +41,7 @@ export const BRANCH = { seocho: 'branch-seocho', gangnam: 'branch-gangnam' } as 
 export async function login(app: INestApplication, email: string): Promise<string> {
   const res = await request(app.getHttpServer())
     .post('/api/v1/auth/login')
-    .send({ email, password: MOCK_DEMO_PASSWORD });
+    .send({ email, password: DEMO_PASSWORD });
   if (res.status !== 200) {
     throw new Error(`로그인 실패(${email}): ${res.status} ${JSON.stringify(res.body)}`);
   }

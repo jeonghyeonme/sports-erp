@@ -1,21 +1,32 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { AxiosError } from 'axios';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api';
-import { apiErrorMessage, useApiList } from '../lib/use-api-list';
-import { groupByBranch } from '../lib/group-by-branch';
-import { CollapsibleBranchSection } from '../components/CollapsibleBranchSection';
+import { apiErrorMessage, useApiPage, ApiError } from '../lib/use-api-list';
 import { Modal } from '../components/Modal';
+import { Pager } from '../components/Pager';
+import { BranchFilter } from '../components/BranchFilter';
+import { ExportCsvButton } from '../components/ExportCsvButton';
+import { fetchAllPages, kstDateStamp } from '../lib/csv';
+import { MEMBER_COLUMNS } from '../lib/export-columns';
 import { ApiEnvelope, MemberRow } from '../lib/types';
+import { useAuth } from '../lib/use-auth';
+import { useCan } from '../lib/use-can';
+import { useToast } from '../lib/use-toast';
+import { SortTh } from '../components/SortTh';
+import { setSortParams, useSortState } from '../lib/table-sort';
 
-// 검색으로 이만큼 좁혀지면 굳이 또 눌러서 펼치게 하지 않고 바로 보여준다.
-const AUTO_EXPAND_THRESHOLD = 3;
+// 서버 정렬 열(apps/api member.service MEMBER_SORT_KEYS와 같다)
+type MemberSortKey = 'branch' | 'memberNo' | 'name' | 'assignedStaff' | 'status' | 'joinedAt';
 
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
-}
+const PAGE_SIZE = 20;
+
+const STATUS_LABEL: Record<MemberRow['status'], string> = {
+  ACTIVE: '활성',
+  DORMANT: '휴면',
+  WITHDRAWN: '탈퇴',
+};
+
 
 interface CreateMemberForm {
   name: string;
@@ -35,7 +46,7 @@ const EMPTY_FORM: CreateMemberForm = {
   guardianConsent: false,
 };
 
-// 05문서 §6 — 만 19세 미만이면 등록 폼에 보호자 동의 체크박스를 조건부로 노출한다(상시 노출 아님).
+// 회원관리 A-6 — 만 19세 미만이면 등록 폼에 보호자 동의 체크박스를 조건부로 노출한다(상시 노출 아님).
 function isMinor(birthDate: string): boolean {
   if (!birthDate) return false;
   const dob = new Date(birthDate);
@@ -50,10 +61,11 @@ function isMinor(birthDate: string): boolean {
 
 function CreateMemberModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
+const toast = useToast();
   const [form, setForm] = useState<CreateMemberForm>(EMPTY_FORM);
   const minor = isMinor(form.birthDate);
 
-  const createMutation = useMutation<MemberRow, AxiosError<ApiErrorBody>, CreateMemberForm>({
+  const createMutation = useMutation<MemberRow, ApiError, CreateMemberForm>({
     mutationFn: async (dto) => {
       const payload = {
         name: dto.name,
@@ -65,8 +77,9 @@ function CreateMemberModal({ onClose }: { onClose: () => void }) {
       };
       return (await api.post<ApiEnvelope<MemberRow>>('/members', payload)).data.data!;
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['members'] });
+      toast.success(`${created.name} 회원을 등록했습니다.`);
       onClose();
     },
   });
@@ -87,7 +100,7 @@ function CreateMemberModal({ onClose }: { onClose: () => void }) {
           </div>
           <div className="field">
             <label>연락처</label>
-            <input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
+            <input value={form.phone} type="tel" inputMode="tel" autoComplete="off" onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
           </div>
         </div>
         <div className="form-row" style={{ marginTop: 12 }}>
@@ -147,18 +160,61 @@ function CreateMemberModal({ onClose }: { onClose: () => void }) {
 }
 
 export function MembersPage() {
-  const { data, isLoading, isError, error } = useApiList<MemberRow>(['members'], '/members');
-  const [search, setSearch] = useState('');
+  const { user } = useAuth();
+  const can = useCan();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const [branchId, setBranchId] = useState('');
+  const [status, setStatus] = useState('');
+  // D72 — 상단 바 빠른 찾기의 "모두 보기"는 ?q=로 온다. 이미 이 화면이면 렌더 중 이전 값 비교로 검색어를 바꾼다.
+  const [searchParams] = useSearchParams();
+  const urlQ = searchParams.get('q') ?? '';
+  const [prevUrlQ, setPrevUrlQ] = useState(urlQ);
+  const [searchInput, setSearchInput] = useState(urlQ);
+  const [q, setQ] = useState(urlQ);
+  if (urlQ !== prevUrlQ) {
+    setPrevUrlQ(urlQ);
+    setSearchInput(urlQ);
+    setQ(urlQ);
+  }
+  const [page, setPage] = useState(1);
   const [showCreate, setShowCreate] = useState(false);
   const navigate = useNavigate();
 
-  const groups = useMemo(() => {
-    const all = groupByBranch(data ?? []);
-    const term = search.trim().toLowerCase();
-    return term ? all.filter((g) => g.branchName.toLowerCase().includes(term)) : all;
-  }, [data, search]);
+  // D74 2차(log/205) — 머리글 정렬은 서버가(쪽을 넘겨도 같은 순서). 해제하면 회원번호순.
+  const { sort, toggle: toggleSort } = useSortState<MemberSortKey>();
 
-  const autoExpand = groups.length > 0 && groups.length <= AUTO_EXPAND_THRESHOLD;
+  // 필터·정렬이 바뀌면 1쪽부터 — effect 대신 렌더 중 이전 값 비교(BoardPage와 같은 패턴).
+  const filterKey = `${branchId}|${status}|${q}|${sort?.key}|${sort?.dir}`;
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (filterKey !== prevFilterKey) {
+    setPrevFilterKey(filterKey);
+    setPage(1);
+  }
+
+  // D43 — 서버가 쪽 단위로 자른다. 지점·상태·검색(q: 이름·회원번호·전화)은 모두 서버 조건이라 total과 쪽이 정확하다.
+  const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+  if (branchId) params.set('branchId', branchId);
+  if (status) params.set('status', status);
+  if (q) params.set('q', q);
+  setSortParams(params, sort);
+  const { data, isLoading, isFetching, isError, error } = useApiPage<MemberRow>(
+    ['members', branchId, status, q, sort, page],
+    `/members?${params}`,
+  );
+  const rows = data?.rows ?? [];
+  const total = data?.total ?? 0;
+
+  // D74 — 검색은 치는 대로(0.3초 뒤 서버 검색, 다른 목록의 화면 검색·상단 빠른 찾기와 같은 방식). Enter는 바로 적용.
+  useEffect(() => {
+    const next = searchInput.trim();
+    const timer = setTimeout(() => setQ(next), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const submitSearch = (e: FormEvent) => {
+    e.preventDefault();
+    setQ(searchInput.trim());
+  };
 
   return (
     <>
@@ -166,73 +222,93 @@ export function MembersPage() {
         <div>
           <h2>회원</h2>
           <p className="page-desc" style={{ marginBottom: 0 }}>
-            05문서 기준 더미 데이터입니다. BRANCH_ADMIN은 본인 지점 회원만, STAFF는 접근 시 403이 표시됩니다.
-            지점별로 묶어서 보여줍니다(98개 지점 규모 대응 — 지점명으로 검색해 좁혀보세요).
+            BRANCH_ADMIN은 본인 지점 회원만 봅니다. 목록은 {PAGE_SIZE}명씩 나눠 보여 주고, 지점·상태·검색은 서버에서
+            거릅니다(D43).
           </p>
         </div>
-        <button className="btn-secondary primary" style={{ flexShrink: 0 }} onClick={() => setShowCreate(true)}>
-          + 회원 등록
-        </button>
+        {/* D60 — 입력 권한이 꺼지면 숨긴다(판정은 서버) */}
+        {can('member', 'CREATE') && (
+          <button className="btn-secondary primary" style={{ flexShrink: 0 }} onClick={() => setShowCreate(true)}>
+            + 회원 등록
+          </button>
+        )}
       </div>
+
+      <form className="list-toolbar" onSubmit={submitSearch} style={{ gap: 8 }}>
+        {isSuperAdmin && <BranchFilter value={branchId} onChange={setBranchId} />}
+        <select className="role-select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="상태">
+          <option value="">전체 상태</option>
+          {Object.entries(STATUS_LABEL).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <input
+          className="search-input"
+          placeholder="이름 · 회원번호 · 전화번호"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
+        {/* M6 — 지금 조건(지점·상태·검색) 그대로 전체 쪽을 받는다. 연락처는 마스킹 값 그대로(ADR-MEM-04). */}
+        <ExportCsvButton
+          filename={`members_${kstDateStamp()}.csv`}
+          feature="member"
+          columns={MEMBER_COLUMNS}
+          disabled={total === 0}
+          load={() => {
+            const p = new URLSearchParams();
+            if (branchId) p.set('branchId', branchId);
+            if (status) p.set('status', status);
+            if (q) p.set('q', q);
+            setSortParams(p, sort);
+            p.set('export', 'true'); // D60 — 서버가 출력 권한을 본다
+            return fetchAllPages<MemberRow>('/members', p);
+          }}
+        />
+      </form>
 
       {isError && <div className="forbidden-note">{apiErrorMessage(error)}</div>}
       {isLoading && <div className="loading-state">불러오는 중...</div>}
+      {!isLoading && !isError && rows.length === 0 && (
+        <div className="empty-state">{q || status || branchId ? '조건에 맞는 회원이 없습니다.' : '표시할 회원이 없습니다.'}</div>
+      )}
 
-      {!isLoading && !isError && (data?.length ?? 0) > 0 && (
-        <div className="list-toolbar">
-          <input
-            className="search-input"
-            placeholder="지점명 검색"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+      {!isError && rows.length > 0 && (
+        // 좁은 폭에서는 표만 가로로 넘긴다(log/228·233 — 칸 글자는 띄어쓰기에서만 줄바꿈해 표가 넓어질 수 있다)
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                {isSuperAdmin && <SortTh label="지점" sortKey="branch" sort={sort} onToggle={toggleSort} />}
+                <SortTh label="회원번호" sortKey="memberNo" sort={sort} onToggle={toggleSort} />
+                <SortTh label="이름" sortKey="name" sort={sort} onToggle={toggleSort} />
+                <th>연락처</th>
+                <SortTh label="담당 직원" sortKey="assignedStaff" sort={sort} onToggle={toggleSort} />
+                <SortTh label="상태" sortKey="status" sort={sort} onToggle={toggleSort} />
+                <SortTh label="가입일" sortKey="joinedAt" sort={sort} onToggle={toggleSort} />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => (
+                <tr key={m.id} className="branch-row" onClick={() => navigate(`/members/${m.id}`)}>
+                  {isSuperAdmin && <td>{m.branchName ?? '-'}</td>}
+                  <td>{m.memberNo}</td>
+                  <td>{m.name}</td>
+                  <td>{m.phone ?? '-'}</td>
+                  <td>{m.assignedStaffName ?? '회원권만(미배정)'}</td>
+                  <td>
+                    <span className={`badge ${m.status}`}>{STATUS_LABEL[m.status] ?? m.status}</span>
+                  </td>
+                  <td>{m.joinedAt}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
-      {!isLoading && !isError && (data?.length ?? 0) === 0 && (
-        <div className="empty-state">표시할 회원이 없습니다.</div>
-      )}
-      {!isLoading && !isError && (data?.length ?? 0) > 0 && groups.length === 0 && (
-        <div className="empty-state">검색 결과가 없습니다.</div>
-      )}
-
-      {!isError &&
-        groups.map((group) => (
-          <CollapsibleBranchSection
-            key={group.branchId}
-            branchName={group.branchName}
-            count={group.rows.length}
-            countLabel="명"
-            defaultExpanded={autoExpand}
-          >
-            <table>
-              <thead>
-                <tr>
-                  <th>회원번호</th>
-                  <th>이름</th>
-                  <th>연락처</th>
-                  <th>담당 직원</th>
-                  <th>상태</th>
-                  <th>가입일</th>
-                </tr>
-              </thead>
-              <tbody>
-                {group.rows.map((m) => (
-                  <tr key={m.id} className="branch-row" onClick={() => navigate(`/members/${m.id}`)}>
-                    <td>{m.memberNo}</td>
-                    <td>{m.name}</td>
-                    <td>{m.phone ?? '-'}</td>
-                    <td>{m.assignedStaffName ?? '회원권만(미배정)'}</td>
-                    <td>
-                      <span className={`badge ${m.status}`}>{m.status}</span>
-                    </td>
-                    <td>{m.joinedAt}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CollapsibleBranchSection>
-        ))}
+      <Pager page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} disabled={isFetching} />
 
       {showCreate && <CreateMemberModal onClose={() => setShowCreate(false)} />}
     </>
