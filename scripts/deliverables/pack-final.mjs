@@ -68,7 +68,7 @@ const WEEKLY = [
 const MIDTERM_REPORT = { midterm: join('01_중간보고서', '중간보고서.pdf'), url: 'https://claude.ai/artifact/M2NBGeZcaBdTgkT1msjwQb' };
 const weeklyName = (w) => `${w}주차_발표자료.pdf`;
 // 최종 보고서 덱(구성안 docs/presentation/4-12_최종보고서_슬라이드구성.md) — 만든 뒤 주소를 넣는다
-const REPORT_DECK = '(제작 중 — 주소는 구성안 4-12)';
+const REPORT_DECK = 'https://claude.ai/artifact/QVicH2JbhRqNLSaysy3p46';
 
 // 빠진 파일·목록에 없는 산출물이 있으면 멈춘다(빠뜨리거나 잘못 넣지 않게)
 const need = [
