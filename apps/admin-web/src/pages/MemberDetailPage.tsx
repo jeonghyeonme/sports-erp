@@ -1,10 +1,13 @@
 import { FormEvent, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AxiosError } from 'axios';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/use-auth';
-import { apiErrorMessage, useApiList } from '../lib/use-api-list';
+import { useCan } from '../lib/use-can';
+import { apiErrorMessage, useApiList, useApiPage, ApiError } from '../lib/use-api-list';
+import { Pager } from '../components/Pager';
+import { useToast } from '../lib/use-toast';
+import { kstToday } from '../lib/kst-date';
 import {
   ApiEnvelope,
   CourseEnrollmentRow,
@@ -16,10 +19,8 @@ import {
   StaffRow,
 } from '../lib/types';
 
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
-}
+
+const RESERVATION_PAGE_SIZE = 20;
 
 const STATUS_LABEL: Record<MemberRow['status'], string> = {
   ACTIVE: '활성',
@@ -64,8 +65,10 @@ function toEditForm(member: MemberRow): EditForm {
 // ADR-MEM-03 — 수강내역 탭. 예약과 별개로 "이 회원이 이 프로그램을 듣고 있다"는 등록 사실을 관리자가 기록한다.
 function EnrollmentsTab({ member, canManage }: { member: MemberRow; canManage: boolean }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ programId: '', enrolledAt: '', expiresAt: '' });
+  // log/199 — 등록일·구매일은 거의 항상 오늘이라 오늘로 채워 둔다(고칠 수 있다).
+  const [form, setForm] = useState({ programId: '', enrolledAt: kstToday(), expiresAt: '' });
 
   const enrollmentsQuery = useApiList<CourseEnrollmentRow>(
     ['members', member.id, 'enrollments'],
@@ -73,7 +76,7 @@ function EnrollmentsTab({ member, canManage }: { member: MemberRow; canManage: b
   );
   const programsQuery = useApiList<ProgramRow>(['programs', member.branchId], `/programs?branchId=${member.branchId}`);
 
-  const createMutation = useMutation<CourseEnrollmentRow, AxiosError<ApiErrorBody>, typeof form>({
+  const createMutation = useMutation<CourseEnrollmentRow, ApiError, typeof form>({
     mutationFn: async (dto) =>
       (
         await api.post<ApiEnvelope<CourseEnrollmentRow>>(`/members/${member.id}/enrollments`, {
@@ -85,8 +88,9 @@ function EnrollmentsTab({ member, canManage }: { member: MemberRow; canManage: b
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['members', member.id, 'enrollments'] });
       queryClient.invalidateQueries({ queryKey: ['members', member.id] });
-      setForm({ programId: '', enrolledAt: '', expiresAt: '' });
+      setForm({ programId: '', enrolledAt: kstToday(), expiresAt: '' });
       setShowForm(false);
+      toast.success('수강을 등록했습니다.');
     },
   });
 
@@ -191,10 +195,11 @@ function EnrollmentsTab({ member, canManage }: { member: MemberRow; canManage: b
 
 // ADR-MEM-03 — PT 잔여세션 탭. PT_PACKAGE 결제 연동은 범위 제외라 관리자가 구매를 직접 등록하고,
 // 세션 사용(차감)은 별도 액션으로 기록한다.
-function PTSessionsTab({ member, canManage }: { member: MemberRow; canManage: boolean }) {
+function PTSessionsTab({ member, canManage, canUse }: { member: MemberRow; canManage: boolean; canUse: boolean }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ programId: '', totalSessions: '', purchasedAt: '' });
+  const [form, setForm] = useState({ programId: '', totalSessions: '', purchasedAt: kstToday() });
   const [noteBySession, setNoteBySession] = useState<Record<string, string>>({});
 
   const sessionsQuery = useApiList<PTSessionRow>(
@@ -209,7 +214,7 @@ function PTSessionsTab({ member, canManage }: { member: MemberRow; canManage: bo
     queryClient.invalidateQueries({ queryKey: ['members', member.id] });
   }
 
-  const createMutation = useMutation<PTSessionRow, AxiosError<ApiErrorBody>, typeof form>({
+  const createMutation = useMutation<PTSessionRow, ApiError, typeof form>({
     mutationFn: async (dto) =>
       (
         await api.post<ApiEnvelope<PTSessionRow>>(`/members/${member.id}/pt-sessions`, {
@@ -220,12 +225,13 @@ function PTSessionsTab({ member, canManage }: { member: MemberRow; canManage: bo
       ).data.data!,
     onSuccess: () => {
       invalidate();
-      setForm({ programId: '', totalSessions: '', purchasedAt: '' });
+      setForm({ programId: '', totalSessions: '', purchasedAt: kstToday() });
       setShowForm(false);
+      toast.success('PT 이용권을 등록했습니다.');
     },
   });
 
-  const useMutationHook = useMutation<PTSessionRow, AxiosError<ApiErrorBody>, { sessionId: string; note: string }>({
+  const useMutationHook = useMutation<PTSessionRow, ApiError, { sessionId: string; note: string }>({
     mutationFn: async ({ sessionId, note }) =>
       (
         await api.post<ApiEnvelope<PTSessionRow>>(`/members/${member.id}/pt-sessions/${sessionId}/use`, {
@@ -235,6 +241,7 @@ function PTSessionsTab({ member, canManage }: { member: MemberRow; canManage: bo
     onSuccess: (_data, { sessionId }) => {
       invalidate();
       setNoteBySession((prev) => ({ ...prev, [sessionId]: '' }));
+      toast.success('PT 세션 1회를 사용 처리했습니다.');
     },
   });
 
@@ -282,7 +289,7 @@ function PTSessionsTab({ member, canManage }: { member: MemberRow; canManage: bo
               <input
                 type="number"
                 min={1}
-                value={form.totalSessions}
+                value={form.totalSessions} inputMode="numeric"
                 onChange={(e) => setForm({ ...form, totalSessions: e.target.value })}
                 required
               />
@@ -318,6 +325,7 @@ function PTSessionsTab({ member, canManage }: { member: MemberRow; canManage: bo
               {s.programName ?? '-'}{' '}
               <span className="badge PREPARING">
                 {s.remainingSessions} / {s.totalSessions}회 남음
+                {(s.reservedSessions ?? 0) > 0 && ` · 예약 ${s.reservedSessions}회`}
               </span>
             </h3>
             <div className="stat-row">
@@ -329,7 +337,7 @@ function PTSessionsTab({ member, canManage }: { member: MemberRow; canManage: bo
                 사용 이력: {s.logs.map((l) => l.usedAt.slice(0, 10)).join(', ')}
               </p>
             )}
-            {canManage && (
+            {canUse && (
               <form
                 className="action-row"
                 style={{ marginTop: 12 }}
@@ -368,62 +376,77 @@ function PTSessionsTab({ member, canManage }: { member: MemberRow; canManage: bo
 // ADR-MEM-03 — 예약·결제 내역 탭. 신규 API 없이 GET /reservations?memberId=를 재사용한다
 // (각 예약 응답에 payment가 이미 nested로 포함돼 있어 그대로 표시하면 된다).
 function MemberReservationsTab({ memberId }: { memberId: string }) {
-  const reservationsQuery = useQuery<ReservationRow[], AxiosError<ApiErrorBody>>({
-    queryKey: ['reservations', 'byMember', memberId],
-    queryFn: async () =>
-      (await api.get<ApiEnvelope<ReservationRow[]>>(`/reservations?memberId=${memberId}`)).data.data ?? [],
-  });
+  // D43 — 쪽 단위, 최근 예약부터.
+  const [page, setPage] = useState(1);
+  const reservationsQuery = useApiPage<ReservationRow>(
+    ['reservations', 'byMember', memberId, page],
+    `/reservations?memberId=${memberId}&page=${page}&limit=${RESERVATION_PAGE_SIZE}`,
+  );
 
   if (reservationsQuery.isLoading) return <div className="loading-state">불러오는 중...</div>;
   if (reservationsQuery.isError) {
     return <div className="forbidden-note">{apiErrorMessage(reservationsQuery.error)}</div>;
   }
-  const rows = reservationsQuery.data ?? [];
+  const rows = reservationsQuery.data?.rows ?? [];
   if (rows.length === 0) return <div className="empty-state">예약·결제 내역이 없습니다.</div>;
 
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>프로그램</th>
-          <th>회차</th>
-          <th>상태</th>
-          <th>결제금액</th>
-          <th>결제상태</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id}>
-            <td>{r.programName ?? '-'}</td>
-            <td>{r.slot ? `${r.slot.date} ${r.slot.startTime}~${r.slot.endTime}` : '-'}</td>
-            <td>
-              <span className={`badge ${r.status}`}>{RESERVATION_STATUS_LABEL[r.status]}</span>
-            </td>
-            <td>{r.payment ? `${r.payment.amount.toLocaleString()}원` : '-'}</td>
-            <td>{r.payment?.status ?? '-'}</td>
+    <>
+      <table>
+        <thead>
+          <tr>
+            <th>프로그램</th>
+            <th>회차</th>
+            <th>상태</th>
+            <th>결제금액</th>
+            <th>결제상태</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>{r.programName ?? '-'}</td>
+              <td>{r.slot ? `${r.slot.date} ${r.slot.startTime}~${r.slot.endTime}` : '-'}</td>
+              <td>
+                <span className={`badge ${r.status}`}>{RESERVATION_STATUS_LABEL[r.status]}</span>
+              </td>
+              <td>{r.payment ? `${r.payment.amount.toLocaleString()}원` : '-'}</td>
+              <td>{r.payment?.status ?? '-'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Pager
+        page={page}
+        pageSize={RESERVATION_PAGE_SIZE}
+        total={reservationsQuery.data?.total ?? 0}
+        onChange={setPage}
+        disabled={reservationsQuery.isFetching}
+      />
+    </>
   );
 }
 
+type MemberTab = 'enrollments' | 'pt' | 'payments';
+const isMemberTab = (v: string | null): v is MemberTab => v === 'enrollments' || v === 'pt' || v === 'payments';
+
 export function MemberDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
+  const can = useCan();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<EditForm | null>(null);
-  const [tab, setTab] = useState<'enrollments' | 'pt' | 'payments'>('enrollments');
 
-  const memberQuery = useQuery<MemberRow, AxiosError<ApiErrorBody>>({
+  const memberQuery = useQuery<MemberRow, ApiError>({
     queryKey: ['members', id],
     queryFn: async () => (await api.get<ApiEnvelope<MemberRow>>(`/members/${id}`)).data.data!,
   });
   const staffQuery = useApiList<StaffRow>(['staff'], '/staff');
 
-  const updateMutation = useMutation<MemberRow, AxiosError<ApiErrorBody>, EditForm>({
+  const updateMutation = useMutation<MemberRow, ApiError, EditForm>({
     mutationFn: async (dto) => {
       const payload = {
         name: dto.name,
@@ -439,15 +462,17 @@ export function MemberDetailPage() {
       queryClient.setQueryData(['members', id], updated);
       queryClient.invalidateQueries({ queryKey: ['members'] });
       setEditing(false);
+      toast.success('회원 정보를 저장했습니다.');
     },
   });
 
-  const statusMutation = useMutation<MemberRow, AxiosError<ApiErrorBody>, MemberRow['status']>({
+  const statusMutation = useMutation<MemberRow, ApiError, MemberRow['status']>({
     mutationFn: async (status) =>
       (await api.patch<ApiEnvelope<MemberRow>>(`/members/${id}/status`, { status })).data.data!,
     onSuccess: (updated) => {
       queryClient.setQueryData(['members', id], updated);
       queryClient.invalidateQueries({ queryKey: ['members'] });
+      toast.success(`회원 상태를 ${STATUS_LABEL[updated.status]}(으)로 바꿨습니다.`);
     },
   });
 
@@ -462,16 +487,28 @@ export function MemberDetailPage() {
     return <div className="forbidden-note">{apiErrorMessage(memberQuery.error)}</div>;
   }
   const member = memberQuery.data!;
+  // D72 — 탭은 주소(?tab=)에 둔다. 없으면 진행 중 PT가 있을 때 PT 탭, 아니면 수강내역.
+  const tabParam = searchParams.get('tab');
+  const tab: MemberTab = isMemberTab(tabParam) ? tabParam : (member.ptRemainingTotal ?? 0) > 0 ? 'pt' : 'enrollments';
+  const setTab = (next: MemberTab) =>
+    setSearchParams(
+      (prev) => {
+        const p = new URLSearchParams(prev);
+        p.set('tab', next);
+        return p;
+      },
+      { replace: true },
+    );
   // ADR-MEM-03 — 등록·차감 같은 쓰기 액션은 백엔드와 동일하게 본인 지점 BRANCH_ADMIN만(컨트롤러가 이미 강제,
   // 화면에서는 403을 굳이 유도하지 않도록 버튼 자체를 숨긴다).
-  const canManage = user?.role === 'BRANCH_ADMIN' && user.branchId === member.branchId;
+  const ownBranchAdmin = user?.role === 'BRANCH_ADMIN' && user.branchId === member.branchId;
+  // D60 — 수강·PT 등록은 회원 입력, 차감·정보 수정·상태 전환은 회원 수정 권한
+  const canManage = ownBranchAdmin && can('member', 'UPDATE');
+  const canEnroll = ownBranchAdmin && can('member', 'CREATE');
 
   return (
     <>
       <div className="page-header">
-        <Link className="back-link" to="/members">
-          ← 회원 목록으로
-        </Link>
         <h2>{member.name}</h2>
         <p className="page-desc" style={{ marginBottom: 0 }}>
           {member.memberNo} · {member.branchName}
@@ -520,30 +557,32 @@ export function MemberDetailPage() {
               </div>
             )}
 
-            <div className="action-row" style={{ marginTop: 14 }}>
-              <button
-                className="btn-secondary"
-                onClick={() => {
-                  // 편집 폼은 "편집을 시작하는 시점"의 최신 회원 정보로 채운다(effect로 미리 복사하지 않음).
-                  setForm(toEditForm(member));
-                  setEditing(true);
-                }}
-              >
-                정보 수정
-              </button>
-              {(['ACTIVE', 'DORMANT', 'WITHDRAWN'] as const)
-                .filter((s) => s !== member.status)
-                .map((s) => (
-                  <button
-                    key={s}
-                    className={s === 'WITHDRAWN' ? 'btn-danger-outline' : 'btn-secondary'}
-                    disabled={statusMutation.isPending}
-                    onClick={() => statusMutation.mutate(s)}
-                  >
-                    {STATUS_LABEL[s]}(으)로 전환
-                  </button>
-                ))}
-            </div>
+            {(user?.role === 'SUPER_ADMIN' || can('member', 'UPDATE')) && (
+              <div className="action-row" style={{ marginTop: 14 }}>
+                <button
+                  className="btn-secondary"
+                  onClick={() => {
+                    // 편집 폼은 "편집을 시작하는 시점"의 최신 회원 정보로 채운다(effect로 미리 복사하지 않음).
+                    setForm(toEditForm(member));
+                    setEditing(true);
+                  }}
+                >
+                  정보 수정
+                </button>
+                {(['ACTIVE', 'DORMANT', 'WITHDRAWN'] as const)
+                  .filter((s) => s !== member.status)
+                  .map((s) => (
+                    <button
+                      key={s}
+                      className={s === 'WITHDRAWN' ? 'btn-danger-outline' : 'btn-secondary'}
+                      disabled={statusMutation.isPending}
+                      onClick={() => statusMutation.mutate(s)}
+                    >
+                      {STATUS_LABEL[s]}(으)로 전환
+                    </button>
+                  ))}
+              </div>
+            )}
           </>
         ) : (
           form && (
@@ -555,7 +594,7 @@ export function MemberDetailPage() {
                 </div>
                 <div className="field">
                   <label>연락처</label>
-                  <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                  <input value={form.phone} type="tel" inputMode="tel" autoComplete="off" onChange={(e) => setForm({ ...form, phone: e.target.value })} />
                 </div>
               </div>
               <div className="form-row" style={{ marginTop: 12 }}>
@@ -639,8 +678,8 @@ export function MemberDetailPage() {
             예약·결제 내역
           </button>
         </div>
-        {tab === 'enrollments' && <EnrollmentsTab member={member} canManage={canManage} />}
-        {tab === 'pt' && <PTSessionsTab member={member} canManage={canManage} />}
+        {tab === 'enrollments' && <EnrollmentsTab member={member} canManage={canEnroll} />}
+        {tab === 'pt' && <PTSessionsTab member={member} canManage={canEnroll} canUse={canManage} />}
         {tab === 'payments' && <MemberReservationsTab memberId={member.id} />}
       </div>
     </>

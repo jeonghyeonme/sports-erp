@@ -1,5 +1,5 @@
 /**
- * 테스트 DB 주소 — D29 결정 3(2-1_기술결정사항.md): jest 워커마다 별도 DB.
+ * 테스트 DB 주소 — D29 결정 3: jest 워커마다 별도 DB.
  *
  * 기준 DB(DATABASE_URL)는 CI·로컬 모두 `prisma migrate deploy` → `prisma:seed`가 끝난 상태여야 한다(CLAUDE.md 명령어 절).
  * globalSetup이 기준 DB를 템플릿으로 워커 수만큼 복제하고(`CREATE DATABASE … TEMPLATE`), 각 워커는 자기 DB만 쓴다.
@@ -34,6 +34,11 @@ export function workerDatabaseName(base: string, workerId: string | number): str
   return `${databaseName(base)}_w${workerId}`;
 }
 
+/** D58 — 기준 DB에 시연 데이터 층(prisma/demo-layer.ts)을 얹은 고밀도 템플릿. globalSetup이 한 번 만든다. */
+export function denseDatabaseName(base: string): string {
+  return `${databaseName(base)}_dense`;
+}
+
 type RawExecutor = { $executeRawUnsafe(query: string): Promise<number> };
 const errorCode = (e: unknown) => (e as { meta?: { code?: string } }).meta?.code ?? String(e);
 
@@ -59,5 +64,29 @@ export async function dropDatabase(admin: RawExecutor, name: string): Promise<vo
       if (!retryable || attempt >= 20) throw e;
       await new Promise((r) => setTimeout(r, 100));
     }
+  }
+}
+
+/**
+ * ADR-RSV-05 — 시드 회차 2건(`slot-seocho-yoga-1`·`-2`, catalog-fixtures.ts)은 고정 날짜(2026-09-21·22)라, 그 날이 지나면
+ * "지난 회차"가 되어 예약이 409(SLOT_ALREADY_STARTED)다. 이 회차를 예약하는 테스트가 실행 날짜와 상관없이 돌도록
+ * 워커 DB를 만들 때마다 오늘(KST)+7일·+8일로 옮긴다. 순서(1이 2보다 먼저)는 그대로다. 기준 DB와 시드 원천은 바꾸지 않는다.
+ * 지난 회차가 필요한 테스트는 회차를 직접 만들거나 날짜를 과거로 돌린다.
+ */
+export async function moveSeedSlotsToFuture(databaseUrl: string): Promise<void> {
+  // 이 파일은 globalSetup(ts-jest 변환)에서도 쓰이므로 PrismaClient를 여기서 직접 만든다.
+  const { PrismaClient } = await import('@prisma/client');
+  const client = new PrismaClient({ datasourceUrl: databaseUrl });
+  const kstDaysFromNow = (days: number) =>
+    new Date(Date.now() + days * 86_400_000 + 9 * 3_600_000).toISOString().slice(0, 10);
+  try {
+    for (const [id, days] of [
+      ['slot-seocho-yoga-1', 7],
+      ['slot-seocho-yoga-2', 8],
+    ] as const) {
+      await client.scheduleSlot.updateMany({ where: { id }, data: { date: new Date(`${kstDaysFromNow(days)}T00:00:00Z`) } });
+    }
+  } finally {
+    await client.$disconnect();
   }
 }

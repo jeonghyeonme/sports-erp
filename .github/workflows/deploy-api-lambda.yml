@@ -1,0 +1,128 @@
+name: Deploy api (AWS Lambda)
+
+# D37 — 주 개발·배포 브랜치(dev, D39)에 api가 바뀌면 Lambda(서울)로 배포한다.
+# AWS 인증은 GitHub OIDC로 역할을 맡는다(액세스 키를 저장하지 않음). 설정 전에는 배포 잡이 건너뛰어진다.
+#
+# 저장소 설정(Settings → Secrets and variables → Actions)에 필요한 값 — aws-lambda/README.md 체크리스트 참고:
+#   variables: AWS_LAMBDA_DEPLOY_ROLE_ARN, LAMBDA_FUNCTION_NAME
+#   secrets:   ORIGIN_SECRET (Lambda 환경변수·Worker secret과 같은 값 — 배포 후 health 확인에 쓴다)
+#              LAMBDA_FUNCTION_URL (공개 저장소의 Actions 로그에 주소가 찍히지 않게 variable이 아니라 secret으로 둔다)
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'apps/api/**'
+      - 'package-lock.json'
+      - '.github/workflows/deploy-api-lambda.yml'
+  workflow_dispatch:
+
+# 배포는 겹치지 않게 한 번에 하나씩, 진행 중인 배포는 취소하지 않는다(별칭 이동 도중 끊기지 않게).
+concurrency:
+  group: deploy-api-lambda
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: ap-northeast-2
+  ALIAS: live
+
+jobs:
+  deploy:
+    name: package · deploy · health check
+    if: ${{ vars.AWS_LAMBDA_DEPLOY_ROLE_ARN != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Lambda 런타임(nodejs22.x)과 같은 메이저로 빌드한다.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # 운영 의존성(bcrypt 네이티브 모듈 포함)은 Lambda 공식 이미지 안에서 설치한다.
+      - name: Package
+        run: LAMBDA_DOCKER=1 bash apps/api/scripts/package-lambda.sh
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_LAMBDA_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload code and publish version
+        id: publish
+        env:
+          FN: ${{ vars.LAMBDA_FUNCTION_NAME }}
+        run: |
+          set -euo pipefail
+          PREVIOUS=$(aws lambda get-alias --function-name "$FN" --name "$ALIAS" --query FunctionVersion --output text)
+          echo "previous=$PREVIOUS" >> "$GITHUB_OUTPUT"
+          aws lambda update-function-code --function-name "$FN" --zip-file fileb://apps/api/.lambda/lambda.zip >/dev/null
+          aws lambda wait function-updated-v2 --function-name "$FN"
+          VERSION=$(aws lambda publish-version --function-name "$FN" \
+            --description "${GITHUB_SHA::7}" --query Version --output text)
+          aws lambda wait published-version-active --function-name "$FN" --qualifier "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "새 버전 $VERSION (이전 $PREVIOUS)"
+
+      - name: Move alias
+        env:
+          FN: ${{ vars.LAMBDA_FUNCTION_NAME }}
+        run: aws lambda update-alias --function-name "$FN" --name "$ALIAS" --function-version "${{ steps.publish.outputs.version }}" >/dev/null
+
+      # Render 자동배포가 조용히 멈췄던 일(docs/log/051)을 반복하지 않도록, 배포가 실제로 응답하는지 여기서 확인한다.
+      # 첫 호출은 콜드 스타트라 몇 번 재시도한다.
+      - name: Health check
+        id: health
+        env:
+          URL: ${{ secrets.LAMBDA_FUNCTION_URL }}
+          ORIGIN_SECRET: ${{ secrets.ORIGIN_SECRET }}
+        run: |
+          set -uo pipefail
+          for i in 1 2 3 4 5; do
+            CODE=$(curl -s -o /tmp/health.json -w '%{http_code}' -H "X-Origin-Secret: $ORIGIN_SECRET" "${URL%/}/api/v1/health")
+            if [ "$CODE" = "200" ]; then cat /tmp/health.json; echo; exit 0; fi
+            echo "시도 $i: HTTP $CODE"; sleep 5
+          done
+          exit 1
+
+      - name: Roll back alias on failed health check
+        if: ${{ failure() && steps.health.outcome == 'failure' }}
+        env:
+          FN: ${{ vars.LAMBDA_FUNCTION_NAME }}
+        run: |
+          aws lambda update-alias --function-name "$FN" --name "$ALIAS" --function-version "${{ steps.publish.outputs.previous }}" >/dev/null
+          echo "health 실패 — 별칭 $ALIAS 를 이전 버전 ${{ steps.publish.outputs.previous }} 로 되돌렸다" >&2
+
+      # D83 — 세션 모드 풀러(D49)에서는 얼어 있는 실행 환경도 풀러 접속을 쥔다. 별칭을 옮겨도 옛 버전의 실행 환경은
+      # AWS가 정리할 때까지 남아 풀러의 세션 클라이언트 자리를 차지해, 새 버전이 부팅 중 EMAXCONNSESSION으로 실패했다
+      # (log/256). health 통과 뒤 처리 중이던 요청이 끝나길 잠깐 기다렸다가 새 버전 말고는 모두 지워 그 실행 환경을 없앤다.
+      # 되돌리기는 별칭 이동이 아니라 이전 커밋을 다시 배포한다. 권한(ListVersionsByFunction·DeleteFunction)이 없거나
+      # 지우기에 실패해도 배포는 이미 끝났으므로 경고만 남긴다.
+      - name: Delete old versions (release pooler sessions)
+        if: ${{ success() }}
+        continue-on-error: true
+        env:
+          FN: ${{ vars.LAMBDA_FUNCTION_NAME }}
+          KEEP: ${{ steps.publish.outputs.version }}
+        run: |
+          set -uo pipefail
+          sleep 60
+          VERSIONS=$(aws lambda list-versions-by-function --function-name "$FN" --query 'Versions[].Version' --output text) || {
+            echo "::warning::버전 목록을 읽지 못했다(권한 lambda:ListVersionsByFunction 확인) — 옛 버전을 지우지 않았다"; exit 1; }
+          for V in $VERSIONS; do
+            [ "$V" = '$LATEST' ] && continue
+            [ "$V" = "$KEEP" ] && continue
+            if aws lambda delete-function --function-name "$FN" --qualifier "$V" 2>/tmp/del.err; then
+              echo "옛 버전 $V 삭제"
+            else
+              echo "::warning::버전 $V 삭제 실패: $(cat /tmp/del.err)"
+            fi
+          done

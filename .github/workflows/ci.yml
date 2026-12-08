@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # D39 — dev(주 개발·배포)와 main(완성본) push에서 돈다. 작업 브랜치는 PR에서 돈다.
+    branches: [main, dev]
   pull_request:
 
 # 같은 브랜치/PR에 새 push가 오면 진행 중인 이전 실행은 취소한다.
@@ -93,3 +94,105 @@ jobs:
       # tsc -b 로 타입체크 후 vite build
       - name: Build
         run: npm run build --workspace=apps/admin-web
+
+  # D41 — 회원 웹. 테스트가 없어 lint + 빌드(tsc -b 타입체크)가 검증의 전부다. 빌드 결과는 ../admin-web/dist/m에 쓰이지만
+  # 이 잡은 산출물을 쓰지 않는다(배포 순서 admin → member는 루트 build:web이 지킨다).
+  member-web:
+    name: member-web (lint · build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm exec --workspace=apps/member-web -- eslint .
+
+      - name: Build
+        run: npm run build --workspace=apps/member-web
+
+  # D59 — 화면 자동 테스트. 빌드한 api·두 웹을 운영과 같은 구조(같은 오리진, /api 프록시)로 띄워 역할별 핵심 경로를
+  # 브라우저로 따라간다. 화면 테스트 전용 DB(sports_erp_e2e)는 e2e/reset-db.mjs가 실행마다 새로 만든다.
+  e2e:
+    name: e2e (Playwright)
+    # ubuntu-latest가 26.04로 넘어가자 Playwright 1.56.1이 브라우저 설치를 거부했다(log/188) — 지원하는 판으로 고정
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sports_erp
+          POSTGRES_PASSWORD: change-me-in-local-env
+          POSTGRES_DB: sports_erp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      E2E_DATABASE_URL: postgresql://sports_erp:change-me-in-local-env@localhost:5432/sports_erp_e2e?schema=public
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Prisma generate
+        run: npm run prisma:generate --workspace=apps/api
+
+      - name: Build api
+        run: npm run build --workspace=apps/api
+
+      # admin → member 순서(member가 admin-web/dist/m에 쓴다)
+      - name: Build web
+        run: npm run build:web
+
+      - name: Typecheck e2e
+        run: npm run typecheck --workspace=e2e
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E
+        run: npm run e2e
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 7
+
+  # D38 — 문서 구조가 다시 썩지 않게 하는 신호(끊긴 링크·옛 문서 이름·ADR ID·진입 문서 크기 상한·인덱스 누락).
+  docs:
+    name: docs (doc-check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Doc check
+        run: node scripts/doc-check.mjs
+

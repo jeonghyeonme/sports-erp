@@ -1,34 +1,39 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AxiosError } from 'axios';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/use-auth';
-import { apiErrorMessage, useApiList } from '../lib/use-api-list';
+import { useCan } from '../lib/use-can';
+import { apiErrorMessage, useApiList, useApiPage, ApiError } from '../lib/use-api-list';
 import { Modal } from '../components/Modal';
 import { ApiEnvelope, BranchSummary, DocumentCategory, DocumentRow, StaffRow } from '../lib/types';
 
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
-}
+import { useToast } from '../lib/use-toast';
+import { kstToday } from '../lib/kst-date';
+import { SortTh } from '../components/SortTh';
+import { setSortParams, useSortState } from '../lib/table-sort';
+import { DOCUMENT_CATEGORY_LABEL } from '../lib/status-labels';
+import { ExportCsvButton } from '../components/ExportCsvButton';
+import { fetchAllPages, kstDateStamp } from '../lib/csv';
+import { Pager } from '../components/Pager';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { useDebouncedValue } from '../lib/use-debounced';
+import { DOCUMENT_FILE_ACCEPT, DOCUMENT_FILE_MAX_BYTES, openDocument, uploadDocumentFile } from '../lib/document-files';
+import { DOCUMENT_COLUMNS } from '../lib/export-columns';
 
-const CATEGORY_LABEL: Record<DocumentCategory, string> = {
-  CONTRACT: '계약서',
-  HR_RECORD: '인사서류',
-  MANUAL: '매뉴얼',
-  OTHER: '기타',
-};
+// D69 — 위탁운영 계약서는 문서 관리가 아니라 지점 상세의 계약 회차에서 올리고 연다(접근 경로 최소화).
+// D69 2차(log/206) — 쌓이는 목록이라 서버 쪽 나누기(20건)·검색(제목·대상 직원)·정렬(서버, apps/api DOCUMENT_SORT_KEYS와 같다).
+type DocumentSortKey = 'title' | 'category' | 'branch' | 'relatedStaff' | 'retentionUntil' | 'uploader' | 'createdAt';
+const PAGE_SIZE = 20;
 
-// 1-10문서 §5-6 — 카테고리별 보존기한 정책 안내(입력 시 미리보기).
+// 자원문서관리 A-6 — 카테고리별 보존기한 정책 안내(입력 시 미리보기).
 const RETENTION_HINT: Record<DocumentCategory, string> = {
-  CONTRACT: '계약 유형마다 법정 기간이 달라 직접 입력해야 합니다(필수).',
   HR_RECORD: '근로관계 종료일(없으면 업로드일)로부터 3년 — 자동 계산됩니다.',
   MANUAL: '법정 보존 의무가 없어 영구 보관됩니다.',
   OTHER: '법정 보존 의무가 없어 영구 보관됩니다.',
 };
 
 function daysUntil(date: string): number {
-  const today = new Date(new Date().toISOString().slice(0, 10)).getTime();
+  const today = new Date(kstToday()).getTime();
   return Math.round((new Date(date).getTime() - today) / 86_400_000);
 }
 
@@ -45,17 +50,20 @@ interface DocForm {
   branchId: string;
   relatedStaffId: string;
   title: string;
-  fileUrl: string;
-  retentionUntil: string;
 }
 
-const EMPTY_FORM: DocForm = { category: 'CONTRACT', branchId: '', relatedStaffId: '', title: '', fileUrl: '', retentionUntil: '' };
+const EMPTY_FORM: DocForm = { category: 'MANUAL', branchId: '', relatedStaffId: '', title: '' };
 
 function UploadDocumentModal({ onClose }: { onClose: () => void }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [form, setForm] = useState<DocForm>(EMPTY_FORM);
+  // D69 2차 — 파일 하나(형식·한도는 게시판 첨부와 같다, D57). 고르면 제목이 비어 있을 때 파일 이름으로 채운다.
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const branchesQuery = useApiList<BranchSummary>(['branches'], '/branches');
   const staffQuery = useApiList<StaffRow>(['staff'], '/staff');
 
@@ -63,31 +71,42 @@ function UploadDocumentModal({ onClose }: { onClose: () => void }) {
     (s) => !isSuperAdmin || !form.branchId || s.branchId === form.branchId,
   );
 
-  const uploadMutation = useMutation<DocumentRow, AxiosError<ApiErrorBody>, DocForm>({
+  const uploadMutation = useMutation<DocumentRow, ApiError, DocForm & { file: File }>({
+    // 저장소에 먼저 올리고(업로드 URL) 그 경로로 등록한다 — 서버가 크기·형식을 다시 본다.
     mutationFn: async (dto) => {
+      const stored = await uploadDocumentFile(dto.file);
       const payload = {
         category: dto.category,
         branchId: isSuperAdmin ? dto.branchId || undefined : undefined,
         relatedStaffId: dto.category === 'HR_RECORD' ? dto.relatedStaffId || undefined : undefined,
-        title: dto.title,
-        fileUrl: dto.fileUrl,
-        fileType: dto.fileUrl.split('.').pop()?.toLowerCase(),
-        retentionUntil: dto.category === 'CONTRACT' && dto.retentionUntil ? dto.retentionUntil : undefined,
+        title: dto.title.trim(),
+        file: stored,
       };
       return (await api.post<ApiEnvelope<DocumentRow>>('/documents', payload)).data.data!;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['documents'] });
+      toast.success('문서를 등록했습니다.');
       onClose();
     },
   });
 
+  function pickFile(picked: File | null) {
+    setFileError('');
+    if (picked && picked.size > DOCUMENT_FILE_MAX_BYTES) {
+      setFileError('파일 하나는 10MB까지 올릴 수 있습니다.');
+      setFile(null);
+      if (fileInput.current) fileInput.current.value = '';
+      return;
+    }
+    setFile(picked);
+    if (picked && !form.title.trim()) setForm((f) => ({ ...f, title: picked.name.replace(/\.[^.]+$/, '') }));
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!form.title.trim() || !form.fileUrl.trim()) return;
-    // ADR-RES-03 — 계약서는 보존기한을 비워서 조용히 영구보관 처리되지 않도록 여기서 바로 막는다(백엔드도 동일 검증).
-    if (form.category === 'CONTRACT' && !form.retentionUntil) return;
-    uploadMutation.mutate(form);
+    if (!form.title.trim() || !file) return;
+    uploadMutation.mutate({ ...form, file });
   }
 
   return (
@@ -100,9 +119,9 @@ function UploadDocumentModal({ onClose }: { onClose: () => void }) {
               value={form.category}
               onChange={(e) => setForm((f) => ({ ...f, category: e.target.value as DocumentCategory }))}
             >
-              {(Object.keys(CATEGORY_LABEL) as DocumentCategory[]).map((c) => (
+              {(Object.keys(DOCUMENT_CATEGORY_LABEL) as DocumentCategory[]).map((c) => (
                 <option key={c} value={c}>
-                  {CATEGORY_LABEL[c]}
+                  {DOCUMENT_CATEGORY_LABEL[c]}
                 </option>
               ))}
             </select>
@@ -122,20 +141,22 @@ function UploadDocumentModal({ onClose }: { onClose: () => void }) {
           )}
         </div>
         <div className="field" style={{ marginTop: 12 }}>
-          <label>제목 *</label>
-          <input value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} required />
-        </div>
-        <div className="field" style={{ marginTop: 12 }}>
-          <label>파일 URL *</label>
+          <label>파일 *</label>
           <input
-            value={form.fileUrl}
-            onChange={(e) => setForm((f) => ({ ...f, fileUrl: e.target.value }))}
-            placeholder="https://.../file.pdf"
+            ref={fileInput}
+            type="file"
+            accept={DOCUMENT_FILE_ACCEPT}
+            onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
             required
           />
-          <p style={{ fontSize: 12, color: '#6b7280', margin: '4px 0 0' }}>
-            실제 파일 업로드 인프라가 아직 없어 URL만 기록합니다.
+          <p className="page-desc" style={{ margin: '4px 0 0' }}>
+            PDF·이미지·오피스·한글 파일, 10MB까지. 열 때마다 열람 기록이 남습니다.
           </p>
+          {fileError && <div className="forbidden-note">{fileError}</div>}
+        </div>
+        <div className="field" style={{ marginTop: 12 }}>
+          <label>제목 *</label>
+          <input value={form.title} maxLength={200} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} required />
         </div>
         {form.category === 'HR_RECORD' && (
           <div className="field" style={{ marginTop: 12 }}>
@@ -154,17 +175,6 @@ function UploadDocumentModal({ onClose }: { onClose: () => void }) {
             </select>
           </div>
         )}
-        {form.category === 'CONTRACT' && (
-          <div className="field" style={{ marginTop: 12 }}>
-            <label>보존기한 *</label>
-            <input
-              type="date"
-              value={form.retentionUntil}
-              onChange={(e) => setForm((f) => ({ ...f, retentionUntil: e.target.value }))}
-              required
-            />
-          </div>
-        )}
         <p style={{ fontSize: 12, color: '#6b7280', marginTop: 8 }}>보존기한: {RETENTION_HINT[form.category]}</p>
 
         {uploadMutation.isError && (
@@ -177,8 +187,8 @@ function UploadDocumentModal({ onClose }: { onClose: () => void }) {
           <button type="button" className="btn-secondary" onClick={onClose}>
             취소
           </button>
-          <button type="submit" className="btn-secondary primary" disabled={uploadMutation.isPending}>
-            등록
+          <button type="submit" className="btn-secondary primary" disabled={uploadMutation.isPending || !file}>
+            {uploadMutation.isPending ? '올리는 중...' : '등록'}
           </button>
         </div>
       </form>
@@ -188,20 +198,63 @@ function UploadDocumentModal({ onClose }: { onClose: () => void }) {
 
 export function DocumentsPage() {
   const { user } = useAuth();
+  const can = useCan();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [category, setCategory] = useState<'ALL' | DocumentCategory>('ALL');
   const [showUpload, setShowUpload] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<DocumentRow | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const queryClient = useQueryClient();
+  const toast = useToast();
 
-  const { data, isLoading, isError, error } = useApiList<DocumentRow>(['documents'], '/documents');
-  const alertsQuery = useApiList<DocumentRow>(['documents', 'alerts'], '/documents/retention-alerts');
+  // D69 2차(log/206) — 서버 쪽 나누기·검색(치는 대로)·정렬. 조건이 바뀌면 1쪽부터.
+  const [searchInput, setSearchInput] = useState('');
+  const q = useDebouncedValue(searchInput.trim());
+  const { sort, toggle: toggleSort } = useSortState<DocumentSortKey>();
+  const [page, setPage] = useState(1);
+  const filterKey = `${category}|${q}|${sort?.key}|${sort?.dir}`;
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (filterKey !== prevFilterKey) {
+    setPrevFilterKey(filterKey);
+    setPage(1);
+  }
+  const conditions = () => {
+    const p = new URLSearchParams();
+    if (category !== 'ALL') p.set('category', category);
+    if (q) p.set('q', q);
+    return setSortParams(p, sort);
+  };
+  const params = conditions();
+  params.set('page', String(page));
+  params.set('limit', String(PAGE_SIZE));
+  const { data, isLoading, isFetching, isError, error } = useApiPage<DocumentRow>(
+    ['documents', category, q, sort, page],
+    `/documents?${params}`,
+  );
+  const rows = data?.rows ?? [];
+  const total = data?.total ?? 0;
+  const alertsQuery = useApiList<DocumentRow>(['documents', 'alerts'], '/documents/retention-alerts', isSuperAdmin);
 
-  const deleteMutation = useMutation<unknown, AxiosError<ApiErrorBody>, string>({
-    mutationFn: async (id) => (await api.delete(`/documents/${id}`)).data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['documents'] }),
+  const deleteMutation = useMutation<unknown, ApiError, DocumentRow>({
+    mutationFn: async (doc) => (await api.delete(`/documents/${doc.id}`)).data,
+    onSuccess: (_, doc) => {
+      queryClient.invalidateQueries({ queryKey: ['documents'] });
+      toast.success(`'${doc.title}'을(를) 삭제했습니다.`);
+    },
+    onSettled: () => setConfirmDelete(null),
   });
 
-  const rows = (data ?? []).filter((d) => category === 'ALL' || d.category === category);
+  // 열람 기록은 서버가 남긴다(D69 2차). 옛 주소 문서는 새 탭, 올린 파일은 내려받기.
+  async function open(doc: DocumentRow) {
+    setOpening(doc.id);
+    try {
+      await openDocument(doc);
+    } catch (e) {
+      toast.error(apiErrorMessage(e as ApiError) ?? '문서를 열지 못했습니다.');
+    } finally {
+      setOpening(null);
+    }
+  }
 
   return (
     <>
@@ -209,18 +262,21 @@ export function DocumentsPage() {
         <div>
           <h2>문서함</h2>
           <p className="page-desc" style={{ marginBottom: 0 }}>
-            1-10문서 §5 기준입니다. 본인 지점 문서와 전사 문서만 보입니다. 삭제는 본사 관리자만 할 수 있고
-            (소프트 삭제), 보존기한이 지나도 자동 삭제되지 않습니다.
+            자원문서관리 부록 A 기준입니다. 본인 지점 문서와 전사 문서만 보입니다. 제목을 누르면 파일을 열고, 열 때마다 열람
+            기록이 남습니다. 삭제는 본사 관리자만 할 수 있고(소프트 삭제), 보존기한이 지나도 자동 삭제되지 않습니다.
           </p>
         </div>
-        <button className="btn-secondary primary" style={{ flexShrink: 0 }} onClick={() => setShowUpload(true)}>
-          + 문서 등록
-        </button>
+        {can('document', 'CREATE') && (
+          <button className="btn-secondary primary" style={{ flexShrink: 0 }} onClick={() => setShowUpload(true)}>
+            + 문서 등록
+          </button>
+        )}
       </div>
 
       {isSuperAdmin && (alertsQuery.data?.length ?? 0) > 0 && (
         <div className="detail-section">
           <h3 className="section-title">보존기한 임박·경과 문서 ({alertsQuery.data!.length}건)</h3>
+          <div className="table-scroll">
           <table>
             <thead>
               <tr>
@@ -234,7 +290,7 @@ export function DocumentsPage() {
               {alertsQuery.data!.map((d) => (
                 <tr key={d.id}>
                   <td>{d.title}</td>
-                  <td>{CATEGORY_LABEL[d.category]}</td>
+                  <td>{DOCUMENT_CATEGORY_LABEL[d.category]}</td>
                   <td>{d.branchName ?? '전사'}</td>
                   <td>
                     <RetentionCell retentionUntil={d.retentionUntil} />
@@ -243,6 +299,7 @@ export function DocumentsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -250,26 +307,50 @@ export function DocumentsPage() {
       {deleteMutation.isError && <div className="forbidden-note">{apiErrorMessage(deleteMutation.error)}</div>}
       {isLoading && <div className="loading-state">불러오는 중...</div>}
 
-      <div className="wf-tab-row" style={{ display: 'flex', gap: 4, margin: '14px 0' }}>
-        {(['ALL', 'CONTRACT', 'HR_RECORD', 'MANUAL', 'OTHER'] as const).map((c) => (
+      <div className="list-toolbar" style={{ gap: 8, margin: '14px 0' }}>
+        <input
+          className="search-input"
+          type="search"
+          placeholder="제목 · 대상 직원 검색"
+          aria-label="문서 검색"
+          value={searchInput}
+          maxLength={50}
+          onChange={(e) => setSearchInput(e.target.value)}
+        />
+        {(['ALL', 'HR_RECORD', 'MANUAL', 'OTHER'] as const).map((c) => (
           <button key={c} className={category === c ? 'filter-chip active' : 'filter-chip'} onClick={() => setCategory(c)}>
-            {c === 'ALL' ? '전체' : CATEGORY_LABEL[c]}
+            {c === 'ALL' ? '전체' : DOCUMENT_CATEGORY_LABEL[c]}
           </button>
         ))}
+        {/* ADR-AUTH-09 — 지금 분류·검색·정렬 그대로 모든 쪽(파일 주소는 넣지 않는다). 서버가 출력 권한을 본다(export=true) */}
+        <span style={{ marginLeft: 'auto' }}>
+          <ExportCsvButton
+            filename={`documents_${kstDateStamp()}.csv`}
+            feature="document"
+            columns={DOCUMENT_COLUMNS}
+            disabled={total === 0}
+            load={() => {
+              const p = conditions();
+              p.set('export', 'true');
+              return fetchAllPages<DocumentRow>('/documents', p);
+            }}
+          />
+        </span>
       </div>
 
-      {!isLoading && !isError && rows.length === 0 && <div className="empty-state">표시할 문서가 없습니다.</div>}
+      {!isLoading && !isError && rows.length === 0 && <div className="empty-state">조건에 맞는 문서가 없습니다.</div>}
 
       {rows.length > 0 && (
+        <div className="table-scroll">
         <table>
           <thead>
             <tr>
-              <th>제목</th>
-              <th>분류</th>
-              <th>지점</th>
-              <th>대상 직원</th>
-              <th>보존기한</th>
-              <th>등록자</th>
+              <SortTh label="제목" sortKey="title" sort={sort} onToggle={toggleSort} />
+              <SortTh label="분류" sortKey="category" sort={sort} onToggle={toggleSort} />
+              <SortTh label="지점" sortKey="branch" sort={sort} onToggle={toggleSort} />
+              <SortTh label="대상 직원" sortKey="relatedStaff" sort={sort} onToggle={toggleSort} />
+              <SortTh label="보존기한" sortKey="retentionUntil" sort={sort} onToggle={toggleSort} />
+              <SortTh label="등록자" sortKey="uploader" sort={sort} onToggle={toggleSort} />
               <th></th>
             </tr>
           </thead>
@@ -277,11 +358,14 @@ export function DocumentsPage() {
             {rows.map((d) => (
               <tr key={d.id}>
                 <td>
-                  <a href={d.fileUrl} target="_blank" rel="noreferrer">
+                  <button type="button" className="link-button" disabled={opening !== null} onClick={() => open(d)}>
                     {d.title}
-                  </a>
+                  </button>
+                  <div className="page-desc" style={{ margin: 0 }}>
+                    {d.stored ? d.fileName : '옛 링크 문서'}
+                  </div>
                 </td>
-                <td>{CATEGORY_LABEL[d.category]}</td>
+                <td>{DOCUMENT_CATEGORY_LABEL[d.category]}</td>
                 <td>{d.branchName ?? '전사'}</td>
                 <td>{d.relatedStaffName ?? '-'}</td>
                 <td>
@@ -290,11 +374,7 @@ export function DocumentsPage() {
                 <td>{d.uploadedByName ?? '-'}</td>
                 <td>
                   {isSuperAdmin && (
-                    <button
-                      className="btn-danger-outline"
-                      disabled={deleteMutation.isPending}
-                      onClick={() => deleteMutation.mutate(d.id)}
-                    >
+                    <button className="btn-danger-outline" disabled={deleteMutation.isPending} onClick={() => setConfirmDelete(d)}>
                       삭제
                     </button>
                   )}
@@ -303,9 +383,27 @@ export function DocumentsPage() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
+      <Pager page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} disabled={isFetching} />
 
       {showUpload && <UploadDocumentModal onClose={() => setShowUpload(false)} />}
+      {/* D74 — 확인 창. 소프트 삭제(D9)라 기록은 남지만 문서함에서는 사라진다 */}
+      {confirmDelete && (
+        <ConfirmModal
+          title="문서 삭제"
+          confirmLabel="삭제"
+          danger
+          pending={deleteMutation.isPending}
+          onClose={() => setConfirmDelete(null)}
+          onConfirm={() => deleteMutation.mutate(confirmDelete)}
+        >
+          <p style={{ marginTop: 0 }}>
+            <strong>{confirmDelete.title}</strong>을(를) 문서함에서 지울까요?
+          </p>
+          <p className="page-desc">기록은 남아(소프트 삭제) 감사·분쟁 때 되살릴 수 있습니다.</p>
+        </ConfirmModal>
+      )}
     </>
   );
 }

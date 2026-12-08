@@ -1,12 +1,11 @@
-import { FormEvent, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AxiosError } from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import { apiErrorMessage, useApiList } from '../lib/use-api-list';
+import { apiErrorMessage, ApiError } from '../lib/use-api-list';
 import { useAuth } from '../lib/use-auth';
-import { Modal } from '../components/Modal';
-import { ApiEnvelope, BranchSummary, PostCategory, PostRow } from '../lib/types';
+import { useCan } from '../lib/use-can';
+import { ApiEnvelope, PostCategory, PostRow } from '../lib/types';
 
 const PAGE_SIZE = 20;
 
@@ -22,134 +21,14 @@ const CATEGORY_LABEL: Record<PostCategory, string> = {
   OTHER: '기타',
 };
 
-interface ApiErrorBody {
-  code?: string;
-  message?: string;
-}
-
-interface PostForm {
-  title: string;
-  content: string;
-  category: PostCategory;
-  branchId: string;
-  visibleToMember: boolean;
-}
-
-const EMPTY_FORM: PostForm = { title: '', content: '', category: 'NOTICE', branchId: '', visibleToMember: false };
-
-function CreatePostModal({ onClose }: { onClose: () => void }) {
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-  const [form, setForm] = useState<PostForm>(EMPTY_FORM);
-  const branchesQuery = useApiList<BranchSummary>(['branches'], '/branches');
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
-
-  const createMutation = useMutation<PostRow, AxiosError<ApiErrorBody>, PostForm>({
-    mutationFn: async (dto) => {
-      const payload = {
-        title: dto.title,
-        content: dto.content,
-        category: dto.category,
-        branchId: isSuperAdmin ? dto.branchId || undefined : undefined,
-        visibleToMember: isSuperAdmin ? dto.visibleToMember : undefined,
-      };
-      return (await api.post<ApiEnvelope<PostRow>>('/posts', payload)).data.data!;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['posts'] });
-      onClose();
-    },
-  });
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!form.title.trim() || !form.content.trim()) return;
-    createMutation.mutate(form);
-  }
-
-  return (
-    <Modal title="게시글 작성" onClose={onClose}>
-      <form onSubmit={submit}>
-        <div className="form-row">
-          <div className="field">
-            <label>제목 *</label>
-            <input value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} required />
-          </div>
-          <div className="field">
-            <label>카테고리</label>
-            <select
-              value={form.category}
-              onChange={(e) => setForm((f) => ({ ...f, category: e.target.value as PostCategory }))}
-            >
-              {(Object.keys(CATEGORY_LABEL) as PostCategory[]).map((c) => (
-                <option key={c} value={c}>
-                  {CATEGORY_LABEL[c]}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        {isSuperAdmin && (
-          <div className="field" style={{ marginTop: 12 }}>
-            <label>대상 지점</label>
-            <select value={form.branchId} onChange={(e) => setForm((f) => ({ ...f, branchId: e.target.value }))}>
-              <option value="">전체 지점 공지</option>
-              {(branchesQuery.data ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        {isSuperAdmin && (
-          <div className="field" style={{ marginTop: 12 }}>
-            <label>
-              <input
-                type="checkbox"
-                checked={form.visibleToMember}
-                onChange={(e) => setForm((f) => ({ ...f, visibleToMember: e.target.checked }))}
-                style={{ marginRight: 6 }}
-              />
-              회원에게도 공개(기본: 직원 전용)
-            </label>
-          </div>
-        )}
-        <div className="field" style={{ marginTop: 12 }}>
-          <label>내용 *</label>
-          <textarea
-            rows={5}
-            value={form.content}
-            onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
-            required
-          />
-        </div>
-
-        {createMutation.isError && (
-          <div className="forbidden-note" style={{ marginTop: 12 }}>
-            {apiErrorMessage(createMutation.error)}
-          </div>
-        )}
-
-        <div className="action-row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
-          <button type="button" className="btn-secondary" onClick={onClose}>
-            취소
-          </button>
-          <button type="submit" className="btn-secondary primary" disabled={createMutation.isPending}>
-            등록
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
 
 export function BoardPage() {
   const { user } = useAuth();
+  const can = useCan();
   const navigate = useNavigate();
-  const [scopeFilter, setScopeFilter] = useState<'ALL' | PostRow['scope']>('ALL');
+  // 'TRAINING' = RFP 게시판 "본사→현장 직원관리 탭(운영 교육 매뉴얼·자료)" — 본사 공지 중 교육자료만(log/114).
+  const [scopeFilter, setScopeFilter] = useState<'ALL' | 'TRAINING' | PostRow['scope']>('ALL');
   const [page, setPage] = useState(1);
-  const [showCreate, setShowCreate] = useState(false);
 
   // ADR-BRD-02 — 필터가 바뀌면 이전 필터 기준 페이지 번호가 의미 없어지므로 1로 되돌린다.
   // useEffect로 하면 한 번 더 렌더되므로, CollapsibleBranchSection과 같은 패턴으로 렌더 중에 보정한다.
@@ -161,17 +40,22 @@ export function BoardPage() {
 
   const { data, isLoading, isError, error } = useQuery<
     { posts: PostRow[]; total: number },
-    AxiosError<ApiErrorBody>
+    ApiError
   >({
     queryKey: ['posts', scopeFilter, page],
     queryFn: async () => {
-      const scopeParam = scopeFilter === 'ALL' ? '' : `&scope=${scopeFilter}`;
+      const scopeParam =
+        scopeFilter === 'ALL'
+          ? ''
+          : scopeFilter === 'TRAINING'
+            ? '&scope=HQ_TO_BRANCH&category=TRAINING_MATERIAL'
+            : `&scope=${scopeFilter}`;
       const res = await api.get<ApiEnvelope<PostRow[]>>(`/posts?page=${page}&limit=${PAGE_SIZE}${scopeParam}`);
       return { posts: res.data.data ?? [], total: res.data.meta?.total ?? 0 };
     },
   });
 
-  const canWrite = user?.role === 'SUPER_ADMIN' || user?.role === 'BRANCH_ADMIN';
+  const canWrite = (user?.role === 'SUPER_ADMIN' || user?.role === 'BRANCH_ADMIN') && can('post', 'CREATE');
   const posts = data?.posts ?? [];
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -182,11 +66,11 @@ export function BoardPage() {
         <div>
           <h2>게시판</h2>
           <p className="page-desc" style={{ marginBottom: 0 }}>
-            04문서 기준입니다. 전체 공지 + 본인 지점 공지만 보입니다.
+            게시판 문서 기준입니다. 전체 공지 + 본인 지점 공지만 보입니다.
           </p>
         </div>
         {canWrite && (
-          <button className="btn-secondary primary" style={{ flexShrink: 0 }} onClick={() => setShowCreate(true)}>
+          <button className="btn-secondary primary" style={{ flexShrink: 0 }} onClick={() => navigate('/board/new')}>
             + 글쓰기
           </button>
         )}
@@ -211,6 +95,14 @@ export function BoardPage() {
         >
           지점 공지
         </button>
+        {user?.role !== 'MEMBER' && (
+          <button
+            className={scopeFilter === 'TRAINING' ? 'filter-chip active' : 'filter-chip'}
+            onClick={() => setScopeFilter('TRAINING')}
+          >
+            직원 교육자료
+          </button>
+        )}
       </div>
 
       {isError && <div className="forbidden-note">{apiErrorMessage(error)}</div>}
@@ -233,6 +125,7 @@ export function BoardPage() {
             <div className="stat-row">
               <span>
                 {post.authorName ?? '-'} {post.branchName ? `· ${post.branchName}` : ''}
+                {post.facilityName ? ` · ${post.facilityName}` : ''}
               </span>
               <span>
                 {post.publishedAt} · 조회 {post.viewCount}
@@ -255,7 +148,6 @@ export function BoardPage() {
         </div>
       )}
 
-      {showCreate && <CreatePostModal onClose={() => setShowCreate(false)} />}
     </>
   );
 }

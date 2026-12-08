@@ -1,0 +1,1339 @@
+/* 디자인시스템 §2 토큰을 그대로 쓴다(admin-web styles.css와 같은 값). D41 결정 4 — 기준 폭 360px, 본문 14px,
+   누르는 요소 높이 44px 이상. 타이포 스케일은 디자인시스템 §3의 11/12/13/14/16/20px 안에서 고른다. */
+:root {
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f1f5f9;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-text: #0f172a;
+  --color-text-muted: #64748b;
+
+  --color-primary: #0f766e;
+  --color-primary-soft: #f0fdfa;
+
+  --color-danger-bg: #fee2e2;
+  --color-danger-text: #b91c1c;
+  /* 상태 색(디자인시스템 §2 semantic) — 뱃지에만 쓴다. */
+  --color-success-bg: #dcfce7;
+  --color-success-text: #15803d;
+  --color-warning-bg: #fef9c3;
+  --color-warning-text: #a16207;
+  --color-neutral-bg: #e2e8f0;
+  --color-neutral-text: #475569;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-pill: 999px;
+
+  --touch-min: 44px;
+  --gutter: 16px;
+  --tab-bar-height: 60px;
+  /* log/094 앱 셸 — 카드·시트를 관리자 웹(6px)보다 둥글게 해 모바일 앱 인상을 준다. */
+  --radius-card: 14px;
+  --app-bar-height: 52px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, 'Pretendard', 'Malgun Gothic', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--color-bg);
+  color: var(--color-text);
+  -webkit-text-size-adjust: 100%;
+  /* 앱처럼: 누를 때 파란 번쩍임 없음, 바깥으로 튕기는 스크롤과 브라우저 당겨서 새로고침 막기(직접 구현, log/094). */
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* 앱 셸 요소(탭·바·버튼)는 길게 눌러도 글자 선택·확대 메뉴가 뜨지 않게 한다. 본문 글은 그대로 선택된다. */
+.app-bar,
+.tab-bar,
+button,
+.choice-card,
+.link-card {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 탭 화면의 큰 제목(앱의 large title) — log/094에서 20px → 24px. */
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.muted {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.splash {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+  background: var(--color-bg);
+}
+
+.splash-icon {
+  border-radius: 22%;
+  animation: splash-pulse 1.2s ease-in-out infinite;
+}
+
+.splash-icon.still {
+  animation: none;
+}
+
+.offline-screen {
+  padding: var(--gutter);
+  text-align: center;
+}
+
+.offline-screen strong {
+  color: var(--color-text);
+  font-size: 16px;
+}
+
+.splash-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+/* 셸 — 휴대폰에서는 가득 채우고, 넓은 화면(태블릿 키오스크·데스크톱)에서는 가운데 480px 열로 둔다. */
+.mobile-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  background: var(--color-bg);
+  border-left: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border);
+}
+
+@media (max-width: 480px) {
+  .mobile-shell {
+    border-left: 0;
+    border-right: 0;
+  }
+}
+
+.app-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  /* 노치·상태 표시줄 영역만큼 내린다(viewport-fit=cover, 홈 화면 앱). */
+  height: calc(var(--app-bar-height) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  backdrop-filter: saturate(180%) blur(16px);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.app-bar-logo {
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.app-bar-heading {
+  flex: 1;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.icon-button {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.icon-button:active {
+  background: var(--color-surface-alt);
+}
+
+.icon-button-spacer {
+  width: var(--touch-min);
+  flex-shrink: 0;
+}
+
+.app-bar-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 8px;
+}
+
+.app-bar-title > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.app-bar-brand {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.app-bar-branch {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-main {
+  /* 하단 탭에 마지막 항목이 가리지 않게 탭 높이만큼 더 띄운다(아이폰 홈 표시줄 영역 포함). */
+  padding: var(--gutter) var(--gutter) calc(var(--tab-bar-height) + var(--gutter) + env(safe-area-inset-bottom));
+}
+
+.text-button {
+  min-height: var(--touch-min);
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.text-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: var(--gutter);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}
+
+.stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.center {
+  text-align: center;
+}
+
+.empty-state {
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.empty-state p {
+  margin: 0;
+}
+
+/* 로그인 */
+.login-page {
+  min-height: 100vh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 48px var(--gutter) var(--gutter);
+  background: var(--color-surface);
+}
+
+.login-header {
+  margin-bottom: 32px;
+}
+
+.login-brand {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field span {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+/* 16px — iOS 사파리는 16px 미만 입력창에 포커스하면 화면을 확대한다. */
+.field input,
+.field select {
+  height: var(--touch-min);
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.field input:focus,
+.field select:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -1px;
+  border-color: var(--color-primary);
+}
+
+/* 가입·연동(log/092) — 체크박스 줄과 첫 화면의 선택 카드 */
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.check-row input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.choice-card {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  text-decoration: none;
+  font: inherit;
+}
+
+.choice-card strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 16px;
+}
+
+.choice-card span {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.demo-login {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+.demo-login p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.login-links {
+  margin-top: 24px;
+  text-align: center;
+  font-size: 14px;
+}
+
+.login-header a,
+.login-links a {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.form-error {
+  margin: 0;
+  white-space: pre-line; /* describeError의 "해결: …" 줄(log/098) */
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+  font-size: 13px;
+}
+
+.primary-button,
+.secondary-button,
+.danger-button {
+  min-height: var(--touch-min);
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.primary-button {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: #ffffff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary-button:disabled,
+.secondary-button:disabled,
+.danger-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.secondary-button {
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.danger-button {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-text);
+  color: #ffffff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notice {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+  color: var(--color-text);
+  font-size: 13px;
+}
+
+.login-page .notice {
+  margin-bottom: var(--gutter);
+}
+
+.text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.error-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--color-danger-text);
+}
+
+.error-panel p {
+  margin: 0;
+  white-space: pre-line; /* "해결: …" 줄(log/098) */
+}
+
+/* 하단 탭(B1-2 사용자 결정) — 셸 폭(최대 480px)에 맞춰 화면 아래에 붙는다. */
+.tab-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: 100%;
+  max-width: 480px;
+  height: calc(var(--tab-bar-height) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  display: flex;
+  background: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  backdrop-filter: saturate(180%) blur(16px);
+  border-top: 1px solid var(--color-border);
+}
+
+.tab-link {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  text-decoration: none;
+  transition: color 0.15s, transform 0.12s var(--ease-out);
+}
+
+.tab-link:active {
+  transform: scale(0.92);
+}
+
+.tab-link.active {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+/* 활성 탭 아이콘은 연한 알약 배경 — 안드로이드 머티리얼 하단 탭 모양 */
+.tab-link svg {
+  width: 44px;
+  height: 26px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  transition: background 0.2s;
+}
+
+.tab-link.active svg {
+  background: var(--color-primary-soft);
+}
+
+/* 홈 바로가기 */
+.link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.link-card-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.link-card .muted {
+  margin: 0;
+}
+
+/* 프로그램·회차 */
+.program-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.program-card.is-static {
+  background: var(--color-surface-alt);
+}
+
+.program-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.program-price {
+  margin-top: 4px;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.slot-button {
+  width: 100%;
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: inherit;
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.slot-button:disabled {
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.slot-time {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.slot-left {
+  font-size: 13px;
+  color: var(--color-primary);
+}
+
+.slot-left.is-full {
+  color: var(--color-text-muted);
+}
+
+/* 요약(예약 확인·결제) */
+.summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+}
+
+.summary dt {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.summary dd {
+  margin: 0;
+  text-align: right;
+}
+
+.summary .amount {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* 내 예약 */
+.reservation-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.reservation-card.is-past {
+  background: var(--color-surface-alt);
+}
+
+.reservation-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reservation-summary .muted {
+  margin: 0;
+}
+
+.reservation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.badge-success {
+  background: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.badge-warning {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.badge-danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-text);
+}
+
+.badge-neutral {
+  background: var(--color-neutral-bg);
+  color: var(--color-neutral-text);
+}
+
+/* 하단 시트(B1-2 사용자 결정 — 취소 확인) */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.4);
+  animation: fade-in 0.2s ease both;
+}
+
+/* log/094 — 아래에서 올라오는 시트 + 손잡이(앱의 하단 시트 모양) */
+.sheet {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  padding: 28px var(--gutter) calc(var(--gutter) + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--color-surface);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.08);
+  animation: sheet-up 0.28s var(--ease-out) both;
+}
+
+.sheet::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--color-border-strong);
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.sheet .muted {
+  margin: 0;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.sheet-actions {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+}
+
+/* B1-3 — 홈 카드(혼잡도·공지), 공지, 내 정보 */
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.stack-sm > .muted {
+  margin: 0;
+}
+
+.text-link.small {
+  font-size: 13px;
+}
+
+.congestion-list {
+  gap: 4px;
+}
+
+.congestion-row {
+  min-height: 32px;
+  display: grid;
+  grid-template-columns: 1fr auto 72px;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ADR-FAC-05 — 시설 줄 아래에 "약 N명 / 정원 · 강습 + 현장 · 입력 시각"을 한 줄로 */
+.congestion-detail {
+  grid-column: 1 / -1;
+  margin-top: -8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.congestion-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.level-meter {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.level-meter span {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--color-border);
+}
+
+/* 단계 색은 상태 의미(디자인시스템 §2 semantic)만 쓴다: 1~2 여유(success), 3 주의(warning), 4~5 붐빔(danger). */
+.level-1 .on,
+.level-2 .on {
+  background: var(--color-success-text);
+}
+
+.level-3 .on {
+  background: var(--color-warning-text);
+}
+
+.level-4 .on,
+.level-5 .on {
+  background: var(--color-danger-text);
+}
+
+.level-label {
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.level-label.level-1,
+.level-label.level-2 {
+  color: var(--color-success-text);
+}
+
+.level-label.level-3 {
+  color: var(--color-warning-text);
+}
+
+.level-label.level-4,
+.level-label.level-5 {
+  color: var(--color-danger-text);
+}
+
+.notice-row {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-text);
+  text-decoration: none;
+  border-top: 1px solid var(--color-border);
+}
+
+.list li:first-child .notice-row {
+  border-top: 0;
+}
+
+.notice-date {
+  flex-shrink: 0;
+  width: 44px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.notice-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.notice-card .notice-title {
+  font-weight: 600;
+}
+
+.notice-card .muted {
+  margin: 0;
+}
+
+.notice-body {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* D62 — 서식 있는 공지 본문 */
+.notice-body.rich {
+  white-space: normal;
+  line-height: 1.6;
+}
+
+.notice-body.rich p,
+.notice-body.rich ul,
+.notice-body.rich ol,
+.notice-body.rich blockquote {
+  margin: 0 0 8px;
+}
+
+.notice-body.rich h2 {
+  font-size: 1.15em;
+  margin: 14px 0 6px;
+}
+
+.notice-body.rich h3 {
+  font-size: 1.05em;
+  margin: 12px 0 6px;
+}
+
+.notice-body.rich ul,
+.notice-body.rich ol {
+  padding-left: 20px;
+}
+
+.notice-body.rich blockquote {
+  padding: 2px 10px;
+  border-left: 3px solid currentColor;
+  opacity: 0.8;
+}
+
+.notice-body.rich hr {
+  border: none;
+  border-top: 1px solid rgba(127, 127, 127, 0.3);
+  margin: 12px 0;
+}
+
+/* 공지 첨부(log/133) — 이미지는 화면 폭에 맞추고, 받는 동안 같은 자리를 잡아 둔다. */
+.notice-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+}
+
+.notice-image-loading {
+  aspect-ratio: 4 / 3;
+}
+
+.notice-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notice-file-button {
+  color: var(--color-primary);
+  font-size: 14px;
+  text-decoration: underline;
+  text-align: left;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.info-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.info-row .muted {
+  margin: 0;
+}
+
+.form.panel {
+  gap: 12px;
+}
+
+
+/* ── log/094 앱 셸 ─────────────────────────────────────────── */
+
+/* 눌림 피드백 — 버튼·카드가 살짝 줄어든다(앱의 터치 반응). */
+.primary-button,
+.secondary-button,
+.danger-button,
+.choice-card,
+.link-card {
+  transition: transform 0.12s var(--ease-out), filter 0.12s;
+}
+
+.primary-button:active:not(:disabled),
+.secondary-button:active:not(:disabled),
+.danger-button:active:not(:disabled),
+.choice-card:active,
+.link-card:active {
+  transform: scale(0.97);
+  filter: brightness(0.96);
+}
+
+.primary-button.small {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.danger-text {
+  color: var(--color-danger-text);
+}
+
+/* 화면 전환 — 새 화면이 아래에서 살짝 떠오르며 나타난다. */
+.page-enter {
+  animation: page-in 0.24s var(--ease-out) both;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 당겨서 새로고침 표시 */
+.pull-indicator {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--color-primary);
+  transition: height 0.2s var(--ease-out);
+}
+
+.pull-indicator > span {
+  display: inline-flex;
+  padding-bottom: 8px;
+}
+
+.spin {
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes splash-pulse {
+  50% {
+    transform: scale(0.94);
+    opacity: 0.85;
+  }
+}
+
+/* 오프라인 띠 */
+.offline-banner {
+  position: sticky;
+  top: calc(var(--app-bar-height) + env(safe-area-inset-top));
+  z-index: 4;
+  padding: 8px var(--gutter);
+  background: var(--color-neutral-text);
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 불러오는 중 — 회색 자리 상자가 은은하게 빛난다 */
+.skeleton-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, var(--color-surface-alt) 25%, var(--color-border) 37%, var(--color-surface-alt) 63%);
+  background-size: 400% 100%;
+  animation: shimmer 1.3s ease infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* 홈의 앱 설치 카드 */
+.install-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  background: var(--color-primary-soft);
+  border: 1px solid #ccfbf1;
+}
+
+.install-icon {
+  border-radius: 22%;
+  flex-shrink: 0;
+}
+
+.install-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.install-text strong {
+  font-size: 14px;
+}
+
+.install-text span {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.install-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.install-steps {
+  margin: 0 0 var(--gutter);
+  padding-left: 20px;
+  line-height: 1.8;
+}
+
+.install-steps svg {
+  width: 18px;
+  height: 18px;
+  vertical-align: -3px;
+  color: #0a84ff;
+}
+
+/* 움직임 줄이기 설정을 켠 사용자에게는 애니메이션을 끈다. */
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .splash-icon,
+  .skeleton-line,
+  .spin,
+  .sheet,
+  .sheet-backdrop {
+    animation: none;
+  }
+}
+
+.login-page .offline-banner {
+  top: 0;
+  margin: -48px calc(var(--gutter) * -1) 24px;
+}
+
+/* 안내 문서(이용 안내·개인정보처리방침, D51) */
+.doc-back {
+  margin: -32px 0 16px;
+}
+
+.doc-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  line-height: 1.55;
+}
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.doc-table th,
+.doc-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.doc-table th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.check-row a {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* 예약하기 필터(ADR-PRG-04) — 360px에서 세 칸이 한 줄에 들어간다 */
+.filter-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.filter-row select {
+  min-width: 0;
+  padding: 0 8px;
+}
+
+/* M8 — 느린 요청 안내 띠(SlowRequestNotice) */
+.slow-notice {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.12);
+  font-size: 14px;
+  color: var(--color-text);
+}
+
+.slow-notice.is-stalled {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+/* M5 — 예약하기 날짜 띠(가로 스크롤). 회차 있는 날에 점, 없는 날은 누를 수 없다. */
+.date-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.date-chip {
+  flex: 0 0 44px;
+  min-height: var(--touch-min);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  scroll-snap-align: start;
+}
+
+.date-chip:disabled {
+  color: var(--color-text-muted);
+  opacity: 0.6;
+}
+
+.date-chip.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.date-chip-week {
+  font-size: 12px;
+}
+
+.date-chip-day {
+  font-size: 16px;
+}
+
+.date-chip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.date-chip-dot.is-empty {
+  background: transparent;
+}

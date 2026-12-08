@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
-import { MockDataModule } from './mock-data/mock-data.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BranchesModule } from './modules/branches/branches.module';
@@ -16,20 +15,25 @@ import { FacilitiesModule } from './modules/facilities/facilities.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
 import { ReservationsModule } from './modules/reservations/reservations.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { SupportRequestsModule } from './modules/support-requests/support-requests.module';
+import { StorageModule } from './modules/storage/storage.module';
 import { AssetsModule } from './modules/assets/assets.module';
 import { DocumentsModule } from './modules/documents/documents.module';
+import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { BranchScopeGuard } from './common/guards/branch-scope.guard';
+import { ScopeOwners } from './common/guards/scope-owners';
+import { PermissionGuard } from './common/permissions/permission.guard';
+import { PermissionCoreModule } from './common/permissions/permission-core.module';
+import { InboxModule } from './modules/inbox/inbox.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    // D26(2026-09-28) 1단계 — MockDataService→PrismaService 전환 착수. 인증 모듈부터
-    // PrismaService로 이관했고(가장 트래픽이 높고 위험도 큰 경로라 첫 검증 대상으로 택함),
-    // 나머지 16개 도메인은 아직 MockDataModule을 쓴다 — 둘 다 @Global()이라 공존 가능.
-    // 도메인별 이관이 끝나는 대로 MockDataModule을 하나씩 걷어낼 것.
+    // D26(2026-09-28) 인증부터 시작한 MockDataService→PrismaService 전환이 D36(게시판)으로 끝나
+    // MockDataModule을 없앴다. 모든 도메인의 원천은 PrismaService다.
     PrismaModule,
-    MockDataModule,
     AuthModule,
     BranchesModule,
     MembersModule,
@@ -44,11 +48,21 @@ import { RolesGuard } from './common/guards/roles.guard';
     PaymentsModule,
     AssetsModule,
     DocumentsModule,
+    AuditLogsModule,
+    SupportRequestsModule,
+    StorageModule,
+    PermissionCoreModule,
+    InboxModule,
   ],
   controllers: [AppController],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    // D46 — 지점 격리 검사를 한 곳으로(branchId 파라미터·쿼리 + @ScopedResource 리소스 소유). 등록 순서대로 실행된다.
+    ScopeOwners,
+    { provide: APP_GUARD, useClass: BranchScopeGuard },
+    // D60 — 세부 권한(역할 상한 안에서 역할 기본값·개인 예외). 격리 다음에 본다.
+    { provide: APP_GUARD, useClass: PermissionGuard },
   ],
 })
 export class AppModule {}

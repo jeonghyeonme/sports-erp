@@ -1,5 +1,5 @@
 import { IsBoolean, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
-import { PostCategory } from '../../../mock-data/mock-data.types';
+import { PostCategory } from '../../../common/api-response.types';
 
 const CATEGORIES: PostCategory[] = ['NOTICE', 'TRAINING_MATERIAL', 'EVENT', 'OTHER'];
 
@@ -25,4 +25,9 @@ export class CreatePostDto {
   @IsOptional()
   @IsBoolean()
   visibleToMember?: boolean;
+
+  // ADR-BRD-05 — 지점 공지의 대상 시설(BRANCH_ADMIN). 다른 지점 시설은 BranchScopeGuard가 403, 본사 공지는 400.
+  @IsOptional()
+  @IsString()
+  facilityId?: string;
 }

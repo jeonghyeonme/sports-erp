@@ -9,13 +9,18 @@ import {
 } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { todayKst, toKstDateString } from '../../common/date/kst-date';
+import { PageRequest, SortDir } from '../../common/http/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
-import { allocateBranchCode } from '../../prisma/integrity';
-import { BranchService } from '../branches/branch.service';
-import { MockCourseEnrollment, MockMember, MockPTSession, MockPTSessionLog } from '../../mock-data/mock-data.types';
+import { allocateBranchCode, lockBranchForShare } from '../../prisma/integrity';
+import { recordAudit, recordPhoneView } from '../../prisma/audit';
+import { RequestUser } from '../../common/interfaces/request-user.interface';
+import { CourseEnrollmentResponse, MemberResponse, PTSessionResponse, PTSessionLogResponse } from '../../common/api-response.types';
+import { heldByPTSession, lockPTSessions } from './pt-holds';
 
-export type MemberView = MockMember & { branchName?: string; assignedStaffName?: string };
-type PTView = MockPTSession & { remainingSessions: number; programName?: string };
+export type MemberView = MemberResponse & { branchName?: string; assignedStaffName?: string };
+// reservedSessions = PT 회차 예약으로 잡힌 횟수(예약및결제 ADR-RSV-09) — remainingSessions(총 − 사용)에 들어 있다.
+type PTView = PTSessionResponse & { remainingSessions: number; reservedSessions?: number; programName?: string };
+type Tx = Prisma.TransactionClient;
 
 const MEMBER_STATUSES: MemberStatus[] = ['ACTIVE', 'DORMANT', 'WITHDRAWN'];
 // ADR-MEM-01 — 회원번호+전화번호 브루트포스 방어: 대상 회원번호별 시간당 5회 실패 제한.
@@ -37,47 +42,77 @@ type ProfileInput = {
 };
 
 /**
- * 회원·회원 계정·수강·PT — D32(2-1_기술결정사항.md). 원천은 DB이고 mock 미러는 없다
+ * 회원·회원 계정·수강·PT — D32. 원천은 DB이고 mock 미러는 없다
  * (이 데이터를 동기적으로 읽는 mock 도메인이 남지 않았다 — D32 결정 1).
  */
+// D74 2차(log/205) — 회원 목록 머리글 정렬 열(화면 표와 같은 열). 상태는 enum 선언 순서(활성 → 휴면 → 탈퇴).
+export const MEMBER_SORT_KEYS = ['branch', 'memberNo', 'name', 'assignedStaff', 'status', 'joinedAt'] as const;
+export type MemberSortKey = (typeof MEMBER_SORT_KEYS)[number];
+const MEMBER_SORT: Record<MemberSortKey, (dir: SortDir) => Prisma.MemberOrderByWithRelationInput> = {
+  branch: (dir) => ({ branch: { name: dir } }),
+  memberNo: (dir) => ({ memberNo: dir }),
+  name: (dir) => ({ name: dir }),
+  assignedStaff: (dir) => ({ assignedStaff: { name: dir } }),
+  status: (dir) => ({ status: dir }),
+  joinedAt: (dir) => ({ joinedAt: dir }),
+};
+
 @Injectable()
 export class MemberService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly branchService: BranchService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   // ── 조회 ──────────────────────────────────────────────
 
-  async list(filter: { branchId?: string; status?: string; q?: string }): Promise<MemberView[]> {
+  /**
+   * D43 — 쪽 단위로 자르고 total을 함께 준다. 필터는 모두 where에 넣는다(메모리에서 거르면 total·쪽이 틀린다).
+   * assignedStaffId='none'이면 담당 직원이 없는 회원(지점 상세 "담당 없음", log/088).
+   */
+  async list(
+    filter: { branchId?: string; status?: string; q?: string; assignedStaffId?: string },
+    page: PageRequest,
+    sort?: { key: MemberSortKey; dir: SortDir },
+  ): Promise<{ items: MemberView[]; total: number }> {
     // 예전 mock은 모르는 상태값으로 거르면 빈 목록이었다 — enum 밖 값을 DB로 보내 500이 나지 않게 유지.
-    if (filter.status && !MEMBER_STATUSES.includes(filter.status as MemberStatus)) return [];
+    if (filter.status && !MEMBER_STATUSES.includes(filter.status as MemberStatus)) return { items: [], total: 0 };
     const needle = filter.q?.trim().toLowerCase();
-    const rows = await this.prisma.member.findMany({
-      where: {
-        branchId: filter.branchId,
-        status: filter.status as MemberStatus | undefined,
-        OR: needle
-          ? [
-              { name: { contains: needle, mode: 'insensitive' } },
-              { memberNo: { contains: needle, mode: 'insensitive' } },
-              { phone: { contains: needle } },
-            ]
-          : undefined,
-      },
-      include: withNames,
-      orderBy: { memberNo: 'asc' },
-    });
-    return rows.map(toView);
+    const where: Prisma.MemberWhereInput = {
+      branchId: filter.branchId,
+      status: filter.status as MemberStatus | undefined,
+      assignedStaffId: filter.assignedStaffId === 'none' ? null : filter.assignedStaffId || undefined,
+      OR: needle
+        ? [
+            { name: { contains: needle, mode: 'insensitive' } },
+            { memberNo: { contains: needle, mode: 'insensitive' } },
+            { phone: { contains: needle } },
+          ]
+        : undefined,
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.member.count({ where }),
+      this.prisma.member.findMany({
+        where,
+        include: withNames,
+        // D74 2차(log/205) — 고른 열 → 같은 값은 id로(쪽 경계가 흔들리지 않게). 기본은 회원번호순.
+        orderBy: sort ? [MEMBER_SORT[sort.key](sort.dir), { id: sort.dir }] : [{ memberNo: 'asc' }, { id: 'asc' }],
+        skip: page.skip,
+        take: page.pageSize,
+      }),
+    ]);
+    return { items: rows.map(toView), total };
   }
 
-  async findById(id: string): Promise<MockMember | null> {
+  async findById(id: string): Promise<MemberResponse | null> {
     const row = await this.prisma.member.findUnique({ where: { id } });
-    return row ? toMockMember(row) : null;
+    return row ? toMemberResponse(row) : null;
   }
 
   async view(id: string): Promise<MemberView> {
     return toView(await this.prisma.member.findUniqueOrThrow({ where: { id }, include: withNames }));
+  }
+
+  /** D47 — 상세 전화번호 원문 열람 기록(관리자만, 회원 본인 조회는 남기지 않는다). */
+  recordPhoneView(viewer: RequestUser, member: MemberView): Promise<void> {
+    return recordPhoneView(this.prisma, viewer, { entity: 'Member', id: member.id, branchId: member.branchId, phone: member.phone });
   }
 
   // ADR-MEM-03 — 상세 진입 시 요약 카운트만. "수강중 N건"은 ACTIVE만 센다.
@@ -98,39 +133,40 @@ export class MemberService {
     };
   }
 
-  async listEnrollments(memberId: string): Promise<Array<MockCourseEnrollment & { programName?: string }>> {
+  async listEnrollments(memberId: string): Promise<Array<CourseEnrollmentResponse & { programName?: string }>> {
     const rows = await this.prisma.courseEnrollment.findMany({
       where: { memberId },
       include: { program: { select: { name: true } } },
       orderBy: [{ enrolledAt: 'asc' }, { id: 'asc' }],
     });
-    return rows.map((r) => ({ ...toMockEnrollment(r), programName: r.program.name }));
+    return rows.map((r) => ({ ...toEnrollmentResponse(r), programName: r.program.name }));
   }
 
-  async listPTSessions(memberId: string): Promise<Array<PTView & { logs: MockPTSessionLog[] }>> {
+  async listPTSessions(memberId: string): Promise<Array<PTView & { logs: PTSessionLogResponse[] }>> {
     const rows = await this.prisma.pTSession.findMany({
       where: { memberId },
       include: { program: { select: { name: true } }, logs: { orderBy: { usedAt: 'asc' } } },
       orderBy: [{ purchasedAt: 'asc' }, { id: 'asc' }],
     });
-    return rows.map((r) => ({ ...toPTView(r, r.program.name), logs: r.logs.map(toMockLog) }));
+    const held = await this.prisma.$transaction((tx) => heldByPTSession(tx, rows.map((r) => r.id)));
+    return rows.map((r) => ({ ...toPTView(r, r.program.name), reservedSessions: held.get(r.id) ?? 0, logs: r.logs.map(toLogResponse) }));
   }
 
-  async findPTSession(id: string): Promise<MockPTSession | null> {
+  async findPTSession(id: string): Promise<PTSessionResponse | null> {
     const row = await this.prisma.pTSession.findUnique({ where: { id } });
-    return row ? toMockPT(row) : null;
+    return row ? toPTResponse(row) : null;
   }
 
   // ── 쓰기: 회원 ─────────────────────────────────────────
 
-  // 05문서 §5 POST /members — 현장 오프라인 등록. BRANCH_ADMIN 전용(컨트롤러에서 강제).
+  // 회원관리 A-5 POST /members — 현장 오프라인 등록. BRANCH_ADMIN 전용(컨트롤러에서 강제).
   async create(branchId: string, input: ProfileInput): Promise<{ member: MemberView; warnings: string[] }> {
-    const branch = await this.assertCanRegister(branchId, input);
-    const warnings = await this.duplicatePhoneWarnings(branchId, input.phone);
     const id = await this.prisma.$transaction(async (tx) => {
+      const branch = await this.assertCanRegister(tx, branchId, input);
       const member = await tx.member.create({ data: await this.memberData(tx, branch, input) });
       return member.id;
     });
+    const warnings = await this.duplicatePhoneWarnings(branchId, input.phone, id);
     return { member: await this.view(id), warnings };
   }
 
@@ -142,10 +178,9 @@ export class MemberService {
     warnings: string[];
   }> {
     await this.assertEmailAvailable(input.email);
-    const branch = await this.assertCanRegister(input.branchId, input);
-    const warnings = await this.duplicatePhoneWarnings(input.branchId, input.phone);
     const { memberId, accountId } = await this.withEmailConflict(() =>
       this.prisma.$transaction(async (tx) => {
+        const branch = await this.assertCanRegister(tx, input.branchId, input);
         const account = await tx.account.create({
           data: { email: input.email, passwordHash: input.passwordHash, role: 'MEMBER', name: input.name },
         });
@@ -155,6 +190,7 @@ export class MemberService {
         return { memberId: member.id, accountId: account.id };
       }),
     );
+    const warnings = await this.duplicatePhoneWarnings(input.branchId, input.phone, memberId);
     return { member: await this.view(memberId), accountId, warnings };
   }
 
@@ -168,10 +204,13 @@ export class MemberService {
     if (recentFailures >= LINK_MAX_ATTEMPTS_PER_HOUR) {
       throw new AppException('LINK_ATTEMPTS_EXCEEDED', '연동 시도 횟수를 초과했습니다. 1시간 후 다시 시도하세요.', 429);
     }
-    // 회원번호 불일치·전화번호 불일치·탈퇴 회원을 같은 메시지로 묶는다 — 부분 정보를 주지 않기 위함(§8 질문1).
-    const member = await this.prisma.member.findFirst({
-      where: { memberNo: input.memberNo, phone: input.phone, status: { not: 'WITHDRAWN' } },
+    // 회원번호 불일치·전화번호 불일치·탈퇴 회원을 같은 메시지로 묶는다 — 부분 정보를 주지 않기 위함(회원관리 §8 질문 1).
+    // 전화번호는 숫자만 비교한다(log/092) — 지점이 "010-1234-5678"로 적었어도 "01012345678"로 넣은 본인이
+    // 불일치로 시도 횟수를 잃지 않게. 회원번호는 unique라 후보는 최대 1명이다.
+    const found = await this.prisma.member.findFirst({
+      where: { memberNo: input.memberNo, status: { not: 'WITHDRAWN' } },
     });
+    const member = found && digitsOf(found.phone) !== '' && digitsOf(found.phone) === digitsOf(input.phone) ? found : null;
     if (!member) {
       await this.prisma.memberLinkAttempt.create({ data: { memberNo: input.memberNo } });
       throw new AppException('MEMBER_LINK_MISMATCH', '회원번호 또는 전화번호가 일치하지 않습니다.', 400);
@@ -198,10 +237,10 @@ export class MemberService {
     );
   }
 
-  // 05문서 §5 PATCH /members/:id — 지점/본인 범위 검증은 컨트롤러가 먼저 마친다.
+  // 회원관리 A-5 PATCH /members/:id — 지점/본인 범위 검증은 컨트롤러가 먼저 마친다.
   async update(
     id: string,
-    input: Partial<Pick<MockMember, 'name' | 'phone' | 'birthDate' | 'gender' | 'memo' | 'assignedStaffId'>>,
+    input: Partial<Pick<MemberResponse, 'name' | 'phone' | 'birthDate' | 'gender' | 'memo' | 'assignedStaffId'>>,
   ): Promise<MemberView> {
     const member = await this.requireMember(id);
     const data: Prisma.MemberUncheckedUpdateInput = {
@@ -219,14 +258,25 @@ export class MemberService {
     return this.view(id);
   }
 
-  // 05문서 §5 PATCH /members/:id/status, §6 "탈퇴 시 소프트 삭제 + Account.isActive=false".
+  // 회원관리 A-5 PATCH /members/:id/status, 회원관리 A-6 "탈퇴 시 소프트 삭제 + Account.isActive=false".
   // WITHDRAWN이 아니면 다시 로그인 가능하게 푼다 — 안 풀면 탈퇴 취소 후에도 영구히 로그인 불가로 남는다.
-  async updateStatus(id: string, status: MemberStatus): Promise<MemberView> {
+  // D52 — 상태가 실제로 바뀔 때만 변경 이력(MEMBER_STATUS_CHANGED)을 같은 트랜잭션에 남긴다.
+  async updateStatus(id: string, status: MemberStatus, actorId: string): Promise<MemberView> {
     const member = await this.requireMember(id);
     await this.prisma.$transaction(async (tx) => {
       await tx.member.update({ where: { id }, data: { status } });
       if (member.accountId) {
         await tx.account.update({ where: { id: member.accountId }, data: { isActive: status !== 'WITHDRAWN' } });
+      }
+      if (member.status !== status) {
+        await recordAudit(tx, {
+          actorId,
+          entity: 'Member',
+          entityId: id,
+          action: 'MEMBER_STATUS_CHANGED',
+          before: { status: member.status },
+          after: { status, branchId: member.branchId },
+        });
       }
     });
     return this.view(id);
@@ -237,46 +287,61 @@ export class MemberService {
   async createEnrollment(
     memberId: string,
     input: { programId: string; enrolledAt: string; expiresAt?: string },
-  ): Promise<MockCourseEnrollment & { programName?: string }> {
-    const member = await this.assertBranchNotTerminatedForMember(memberId);
-    const program = await this.assertProgramInBranch(input.programId, member.branchId);
-    const row = await this.prisma.courseEnrollment.create({
-      data: {
-        memberId,
-        programId: input.programId,
-        enrolledAt: dateOf(input.enrolledAt),
-        expiresAt: input.expiresAt ? dateOf(input.expiresAt) : null,
-        status: 'ACTIVE',
-      },
+  ): Promise<CourseEnrollmentResponse & { programName?: string }> {
+    const { row, program } = await this.prisma.$transaction(async (tx) => {
+      const member = await this.assertBranchNotTerminatedForMember(tx, memberId);
+      const program = await this.assertProgramInBranch(tx, input.programId, member.branchId);
+      const row = await tx.courseEnrollment.create({
+        data: {
+          memberId,
+          programId: input.programId,
+          enrolledAt: dateOf(input.enrolledAt),
+          expiresAt: input.expiresAt ? dateOf(input.expiresAt) : null,
+          status: 'ACTIVE',
+        },
+      });
+      return { row, program };
     });
-    return { ...toMockEnrollment(row), programName: program.name };
+    return { ...toEnrollmentResponse(row), programName: program.name };
   }
 
-  // PT_PACKAGE 결제 연동은 범위 제외라 관리자가 구매 사실을 직접 등록한다(06문서 §3).
+  // 현장 판매 — 관리자가 구매 사실을 직접 등록한다(결제 행 없음). 회원 앱 구매는 PaymentService.purchasePTPackage(ADR-RSV-09).
   async createPTSession(
     memberId: string,
     input: { programId: string; totalSessions: number; purchasedAt: string },
   ): Promise<PTView> {
-    const member = await this.assertBranchNotTerminatedForMember(memberId);
-    const program = await this.assertProgramInBranch(input.programId, member.branchId);
-    const row = await this.prisma.pTSession.create({
-      data: {
-        memberId,
-        programId: input.programId,
-        totalSessions: input.totalSessions,
-        usedSessions: 0,
-        purchasedAt: dateOf(input.purchasedAt),
-      },
+    const { row, program } = await this.prisma.$transaction(async (tx) => {
+      const member = await this.assertBranchNotTerminatedForMember(tx, memberId);
+      const program = await this.assertProgramInBranch(tx, input.programId, member.branchId);
+      const row = await tx.pTSession.create({
+        data: {
+          memberId,
+          programId: input.programId,
+          totalSessions: input.totalSessions,
+          usedSessions: 0,
+          purchasedAt: dateOf(input.purchasedAt),
+        },
+      });
+      return { row, program };
     });
     return toPTView(row, program.name);
   }
 
   // 잔여세션 차감은 계약종료 차단 대상이 아니다(기존 계약의 이행). 동시에 두 번 눌러도 총 세션을 넘지 않게
   // "남아 있을 때만 +1"을 한 문장으로 하고, 사용 기록을 같은 트랜잭션에 남긴다.
+  // ADR-RSV-09 — PT 회차 예약으로 잡힌 횟수는 쓰지 않는다(그 예약은 체크인 때 차감된다). 패키지 행을 잠근 뒤 센다.
   async usePTSession(id: string, note?: string): Promise<PTView> {
     return this.prisma.$transaction(async (tx) => {
-      const session = await tx.pTSession.findUnique({ where: { id } });
+      const [session] = await lockPTSessions(tx, { id });
       if (!session) throw new AppException('PT_SESSION_NOT_FOUND', 'PT 세션을 찾을 수 없습니다.', 404);
+      const held = (await heldByPTSession(tx, [id])).get(id) ?? 0;
+      if (session.usedSessions < session.totalSessions && session.totalSessions - session.usedSessions - held <= 0) {
+        throw new AppException(
+          'PT_SESSION_RESERVED',
+          '남은 횟수가 모두 PT 회차 예약으로 잡혀 있습니다. 예약 체크인으로 차감하세요.',
+          409,
+        );
+      }
       const updated = await tx.$executeRaw`
         UPDATE "PTSession" SET "usedSessions" = "usedSessions" + 1
         WHERE "id" = ${id} AND "usedSessions" < "totalSessions"`;
@@ -298,24 +363,28 @@ export class MemberService {
     return row;
   }
 
-  /** 등록 공통 검증(예전 mock createMember 순서): 지점 존재 → 계약 종료 → 담당 직원 지점 → 미성년 동의. */
-  private async assertCanRegister(branchId: string, input: ProfileInput): Promise<{ id: string; code: string }> {
-    const branch = await this.prisma.branch.findUnique({ where: { id: branchId }, select: { id: true, code: true } });
+  /**
+   * 등록 공통 검증(예전 mock createMember 순서): 지점 존재 → 계약 종료 → 담당 직원 지점 → 미성년 동의.
+   * D70 — 등록 트랜잭션 안에서 부른다. 지점 행 공유 락으로 계약 상태를 읽어 종료 확정과 직렬화한다.
+   */
+  private async assertCanRegister(tx: Tx, branchId: string, input: ProfileInput): Promise<{ id: string; code: string }> {
+    const branch = await lockBranchForShare(tx, branchId);
     if (!branch) throw new AppException('BRANCH_NOT_FOUND', '지점을 찾을 수 없습니다.', 404);
-    if ((await this.branchService.loadGate()).isTerminated(branchId)) {
+    if (branch.contractStatus === 'TERMINATED') {
       throw new AppException('BRANCH_TERMINATED', '위탁계약이 종료된 지점에는 신규 회원을 등록할 수 없습니다.', 409);
     }
-    if (input.assignedStaffId) await this.assertStaffInBranch(input.assignedStaffId, branchId);
-    // 05문서 §6 — 만 19세 미만은 법정대리인 동의 없이는 등록 자체를 막는다. birthDate가 없으면 검사 대상 아님.
+    if (input.assignedStaffId) await this.assertStaffInBranch(input.assignedStaffId, branchId, tx);
+    // 회원관리 A-6 — 만 19세 미만은 법정대리인 동의 없이는 등록 자체를 막는다. birthDate가 없으면 검사 대상 아님.
     if (input.birthDate && isMinor(input.birthDate) && !input.guardianConsent) {
       throw new AppException('GUARDIAN_CONSENT_REQUIRED', '만 19세 미만 회원은 법정대리인 동의가 필요합니다.', 400);
     }
     return branch;
   }
 
-  private async duplicatePhoneWarnings(branchId: string, phone?: string): Promise<string[]> {
+  // 등록이 커밋된 뒤 본다 — 방금 만든 회원 자신은 빼고 센다.
+  private async duplicatePhoneWarnings(branchId: string, phone: string | undefined, newMemberId: string): Promise<string[]> {
     if (!phone) return [];
-    const dup = await this.prisma.member.count({ where: { branchId, phone, status: 'ACTIVE' } });
+    const dup = await this.prisma.member.count({ where: { branchId, phone, status: 'ACTIVE', id: { not: newMemberId } } });
     return dup > 0 ? ['같은 지점에 동일한 전화번호를 쓰는 활성 회원이 이미 있습니다.'] : [];
   }
 
@@ -340,24 +409,25 @@ export class MemberService {
     };
   }
 
-  private async assertStaffInBranch(staffId: string, branchId: string): Promise<void> {
-    const staff = await this.prisma.staff.findUnique({ where: { id: staffId }, select: { branchId: true } });
+  private async assertStaffInBranch(staffId: string, branchId: string, db: Tx = this.prisma): Promise<void> {
+    const staff = await db.staff.findUnique({ where: { id: staffId }, select: { branchId: true } });
     if (!staff || staff.branchId !== branchId) {
       throw new AppException('STAFF_BRANCH_MISMATCH', '담당 직원은 회원과 같은 지점 소속이어야 합니다.', 400);
     }
   }
 
-  // ADR-MEM-03 — 다른 도메인과 같은 계약종료 지점 신규활동 차단.
-  private async assertBranchNotTerminatedForMember(memberId: string): Promise<Member> {
-    const member = await this.requireMember(memberId);
-    if ((await this.branchService.loadGate()).isTerminated(member.branchId)) {
+  // ADR-MEM-03 — 다른 도메인과 같은 계약종료 지점 신규활동 차단. D70 — 쓰기 트랜잭션 안에서 지점 행 공유 락으로 판정.
+  private async assertBranchNotTerminatedForMember(tx: Tx, memberId: string): Promise<Member> {
+    const member = await tx.member.findUnique({ where: { id: memberId } });
+    if (!member) throw new AppException('MEMBER_NOT_FOUND', '회원을 찾을 수 없습니다.', 404);
+    if ((await lockBranchForShare(tx, member.branchId))?.contractStatus === 'TERMINATED') {
       throw new AppException('BRANCH_TERMINATED', '위탁계약이 종료된 지점에는 신규 수강·PT 세션을 등록할 수 없습니다.', 409);
     }
     return member;
   }
 
-  private async assertProgramInBranch(programId: string, branchId: string): Promise<{ name: string }> {
-    const program = await this.prisma.program.findUnique({ where: { id: programId }, select: { branchId: true, name: true } });
+  private async assertProgramInBranch(tx: Tx, programId: string, branchId: string): Promise<{ name: string }> {
+    const program = await tx.program.findUnique({ where: { id: programId }, select: { branchId: true, name: true } });
     if (!program || program.branchId !== branchId) {
       throw new AppException('PROGRAM_BRANCH_MISMATCH', '프로그램은 회원과 같은 지점 소속이어야 합니다.', 400);
     }
@@ -383,7 +453,7 @@ export class MemberService {
   }
 }
 
-// 05문서 §6 — 만 19세 미만 판정(생일 지남 여부까지 반영한 만 나이). "오늘"은 KST(date-time-handling.md).
+// 회원관리 A-6 — 만 19세 미만 판정(생일 지남 여부까지 반영한 만 나이). "오늘"은 KST(date-time-handling.md).
 function isMinor(birthDate: string): boolean {
   const [by, bm, bd] = birthDate.slice(0, 10).split('-').map(Number);
   const [ty, tm, td] = todayKst().split('-').map(Number);
@@ -392,7 +462,7 @@ function isMinor(birthDate: string): boolean {
   return age < 19;
 }
 
-export function toMockMember(row: Member): MockMember {
+export function toMemberResponse(row: Member): MemberResponse {
   return {
     id: row.id,
     accountId: row.accountId ?? undefined,
@@ -411,10 +481,10 @@ export function toMockMember(row: Member): MockMember {
 }
 
 function toView(row: MemberRow): MemberView {
-  return { ...toMockMember(row), branchName: row.branch.name, assignedStaffName: row.assignedStaff?.name };
+  return { ...toMemberResponse(row), branchName: row.branch.name, assignedStaffName: row.assignedStaff?.name };
 }
 
-function toMockEnrollment(row: CourseEnrollment): MockCourseEnrollment {
+function toEnrollmentResponse(row: CourseEnrollment): CourseEnrollmentResponse {
   return {
     id: row.id,
     memberId: row.memberId,
@@ -425,7 +495,7 @@ function toMockEnrollment(row: CourseEnrollment): MockCourseEnrollment {
   };
 }
 
-function toMockPT(row: PTSession): MockPTSession {
+function toPTResponse(row: PTSession): PTSessionResponse {
   return {
     id: row.id,
     memberId: row.memberId,
@@ -437,10 +507,13 @@ function toMockPT(row: PTSession): MockPTSession {
 }
 
 function toPTView(row: PTSession, programName?: string): PTView {
-  return { ...toMockPT(row), remainingSessions: row.totalSessions - row.usedSessions, programName };
+  return { ...toPTResponse(row), remainingSessions: row.totalSessions - row.usedSessions, programName };
 }
 
-function toMockLog(row: PTSessionLog): MockPTSessionLog {
+function toLogResponse(row: PTSessionLog): PTSessionLogResponse {
   return { id: row.id, ptSessionId: row.ptSessionId, usedAt: row.usedAt.toISOString(), note: row.note ?? undefined };
 }
 
+function digitsOf(phone: string | null | undefined): string {
+  return (phone ?? '').replace(/\D/g, '');
+}
