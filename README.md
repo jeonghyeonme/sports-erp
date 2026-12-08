@@ -96,11 +96,12 @@ docs/
 | 4-5 | [종합 발표 슬라이드 구성](docs/presentation/4-5_종합발표_슬라이드구성.md) | Proposal·요구사항·데이터·설계·기술스택(AI) + 4주차 이후 진행 내역(39장) — [배포된 발표자료 보기](https://claude.ai/artifact/M6jdRHTH54pfGy884PiyxG) |
 | 4-6 | [6주차 발표 슬라이드 구성](docs/presentation/4-6_6주차발표_슬라이드구성.md) | 9/28~10/11 진행(회원 앱·RFP 요구·핵심 규칙·성능) + 계약 상태별 5곳 고밀도화 계획(23장) — [배포된 발표자료 보기](https://claude.ai/artifact/Tk7TD8yx1bWthxvGsVHxpQ) |
 | 4-7 | [중간발표 슬라이드 구성](docs/presentation/4-7_중간발표_슬라이드구성.md) | 중간보고서 덱 55장(맞물림 지도·시나리오·설계·RFP 추적·검증과 운영) — [발표자료 보기](https://claude.ai/artifact/M2NBGeZcaBdTgkT1msjwQb), 생성기 `assets/4-7_중간발표/deck-source/viz/deck47.js` |
-| 4-7a | [8주차 발표 슬라이드 구성](docs/presentation/4-7a_8주차발표_슬라이드구성.md) | 10/26~11/2 진행 — 계약서 OCR·AI 미적용 이유, 계약 관리(회차·계약서 종류별 처리·종료 확정·입력 오류 방지·한계·보존), 동시성 점검(17장) — [발표자료 보기](https://claude.ai/artifact/YS4CX2S87R882cwTdjPxzZ). 작업 브랜치에만 있던 것을 2026-12-06 들임 |
+| 4-7a | [10주차 발표 슬라이드 구성](docs/presentation/4-7a_10주차발표_슬라이드구성.md) | 10/26~11/2 진행 — 계약서 OCR·AI 미적용 이유, 계약 관리(회차·계약서 종류별 처리·종료 확정·입력 오류 방지·한계·보존), 동시성 점검(17장) — [발표자료 보기](https://claude.ai/artifact/YS4CX2S87R882cwTdjPxzZ). 작업 브랜치에만 있던 것을 2026-12-06 들임 |
 | 4-8 | [11주차 발표 슬라이드 구성](docs/presentation/4-8_11주차발표_슬라이드구성.md) | 10주차 발표 이후 — 사용감(작업 단계 측정·빠른 찾기·화면 안 순서)·목록 일관화·문서 파일·운영 실적 차트·RFP 충족률 산정 변경(81% → 94%), 21장·15분 — [발표자료 보기](https://claude.ai/artifact/XVecKCuRR2Js23EYSAgDVk) |
 | 4-9 | [12주차 발표 슬라이드 구성](docs/presentation/4-9_12주차발표_슬라이드구성.md) | 11주차 발표 이후 — 계약 갱신 리포트(D81)·산출물 8종 재생성·검증 공백 보강과 좁은 화면 넘침·전체 진행률 84%(D80), 16장·15분 — [발표자료 보기](https://claude.ai/artifact/XE6YHQsgbGyPxvbKt4vbM2) |
 | 4-10 | [13주차 발표 슬라이드 구성](docs/presentation/4-10_13주차발표_슬라이드구성.md) | 12주차 발표 이후 — 비정상 접근 테스트·운영 부하·스트레스·회복 재측정·운영에서 써 보며 고친 것(확인 시트·재시드·PT 흐름·관리자 화면)·진행률 91%, 18장·15분 — [발표자료 보기](https://claude.ai/artifact/SsVt82tXqZVNUrigqD5WuG) |
 | 4-11 | [최종 발표 슬라이드 구성](docs/presentation/4-11_최종발표_슬라이드구성.md) | 13장·20분 — 사업 구조 · RFP 핵심과 구조(격리·부하·계약) · 시연(사람·회원·계약 세 사이클, 송파점 갱신 → 해지, 약 8분) · 결과 — [발표자료 보기](https://claude.ai/artifact/DHahy8x9CNFNsGn5m8qMhB), 시연용 계약서·해지 합의서 `assets/4-11_최종발표/demo-files/` |
+| 4-12 | [최종 보고서 슬라이드 구성](docs/presentation/4-12_최종보고서_슬라이드구성.md) | 최종 제출용 읽는 덱(중간보고서와 같은 형식, 30장): 맥락 · 설계 · RFP 이행 현황(59/59) · 확인 · 진행 경과(14주차까지) · 마무리(중간보고 약속의 결과) — [보고서 보기](https://claude.ai/artifact/QVicH2JbhRqNLSaysy3p46) |
 
 ### 원본 RFP 산출물 제출본 (deliverables/)
 

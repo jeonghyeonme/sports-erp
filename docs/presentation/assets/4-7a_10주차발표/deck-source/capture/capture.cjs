@@ -1,4 +1,4 @@
-// 8주차 캡처 1장 — 마포점(갱신 임박) 지점 상세의 계약 정보·계약 회차. 로컬 실행 화면(api + admin-web, seed:demo 직후 DB).
+// 10주차 캡처 1장 — 마포점(갱신 임박) 지점 상세의 계약 정보·계약 회차. 로컬 실행 화면(api + admin-web, seed:demo 직후 DB).
 // 실제 API 조작으로 상태를 만든다: 1회차에 계약서 올리기 → 새 계약서로 계약 갱신(2회차). 로그인은 데모 계정 버튼(비밀번호 입력 없음).
 // 사용: node capture.cjs <출력 폴더>   (PW_CHROMIUM_PATH로 브라우저 경로를 바꿀 수 있다)
 const { chromium } = require('@playwright/test');

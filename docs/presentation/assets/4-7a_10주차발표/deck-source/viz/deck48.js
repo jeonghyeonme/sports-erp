@@ -1,4 +1,4 @@
-// 8주차 진행 발표 덱 — 2026-10-26 ~ 11-02. 구성안: docs/presentation/4-7a_8주차발표_슬라이드구성.md
+// 10주차 진행 발표 덱 — 2026-10-26 ~ 11-02. 구성안: docs/presentation/4-7a_10주차발표_슬라이드구성.md
 // 원칙(사용자): 택한 방식과 이유만, 이전 설계·대안·테스트 수치는 넣지 않는다, 포장하지 않는다. 디자인·린트는 6주차 deck46.js와 같다.
 // 실행: node viz/deck48.js deck-out   → deck-out/project/{deck.json, slides/*.html}
 const fs = require('fs');
@@ -85,12 +85,12 @@ function partSlide(id, no, name, question, notes) {
 // ════════════════════════════════════════════════════════════════════════
 // 도입
 // ════════════════════════════════════════════════════════════════════════
-section('cover', { pad: '128px 176px', gap: 20, notes: '8주차 진행 발표. 범위는 10/26(월)부터 11/2(월)까지. 라이브 데모 없이 캡처로 보인다. 순서: 계약서 OCR·AI를 넣지 않은 이유 → 계약 관리(회차·계약서 종류별 처리·종료 확정·입력 오류 방지·한계·보존) → 동시성 점검 → 정리.' },
+section('cover', { pad: '128px 176px', gap: 20, notes: '10주차 진행 발표. 범위는 10/26(월)부터 11/2(월)까지. 라이브 데모 없이 캡처로 보인다. 순서: 계약서 OCR·AI를 넣지 않은 이유 → 계약 관리(회차·계약서 종류별 처리·종료 확정·입력 오류 방지·한계·보존) → 동시성 점검 → 정리.' },
   dots(1500, 430, 780, 520) +
   `<div style="flex:1"></div>` +
   `<div style="display:flex"><p style="font-family:${MONO}; font-size:24px; letter-spacing:2px; color:${NAVY}; background:${NAVY_SOFT}; border:1px solid ${LINE}; border-radius:999px; padding:8px 24px">SPOISM ERP · WEEK 8</p></div>` +
   `<h1 style="font-family:${DISPLAY}; font-size:176px; font-weight:900; line-height:1.05; letter-spacing:-2px; color:${INK}">스포이즘 ERP</h1>` +
-  `<p style="font-size:52px; font-weight:500; color:${SOFT}">8주차 진행 발표</p>` +
+  `<p style="font-size:52px; font-weight:500; color:${SOFT}">10주차 진행 발표</p>` +
   `<div style="height:36px"></div>` +
   `<p style="font-family:${MONO}; font-size:28px; color:${SOFT}"><b>발표자</b>&nbsp; 박정현 &nbsp;&nbsp;·&nbsp;&nbsp; <b>범위</b>&nbsp; 2026-10-26 ~ 11-02</p>` +
   `<div style="flex:1"></div>`);
@@ -264,7 +264,7 @@ const deck = {
   v: 4,
   createdOnFiles: { v: 1, at: '2026-11-02T00:00:00Z' },
   lists: 'css',
-  title: '스포이즘 ERP 8주차 발표',
+  title: '스포이즘 ERP 10주차 발표',
   order,
   sections: {
     intro: { description: '표지, 오늘 순서', start: 'cover' },

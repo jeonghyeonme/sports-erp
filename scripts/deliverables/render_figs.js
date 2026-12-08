@@ -12,7 +12,7 @@ const list = { biz: F.bizCycle, arch: D.sysArch, iso: D.isolationFlow, rsv: F.re
 (async () => {
   let chromium;
   try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/opt/node22/lib/node_modules/playwright')); }
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {});
   const page = await browser.newPage({ deviceScaleFactor: 2 });
   for (const [name, fn] of Object.entries(list)) {
     const svg = fn().replace(/font-family="[^"]*"/g, `font-family="'Noto Sans CJK KR','Noto Sans KR',sans-serif"`);

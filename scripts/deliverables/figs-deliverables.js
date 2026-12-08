@@ -20,7 +20,7 @@ function sysArch() {
     s += arrow([[470, 245], [530, 245]], { color: 'ink', sw: 2.5 });
     s += arrow([[750, 245], [810, 245]], { color: 'ink', sw: 2.5 });
     s += txt(780, 370, 'Session pooler · 같은 서울 리전', { size: 24, w: 700, fill: 'green', anchor: 'middle' });
-    s += txt(500, 560, '실행 환경 하나 = DB 연결 하나 (상한 10, Pool Size 15)', { size: 24, w: 500, fill: 'muted', anchor: 'middle' });
+    s += txt(500, 560, '실행 환경 하나 = DB 연결 하나 (상한 10, Pool Size 30)', { size: 24, w: 500, fill: 'muted', anchor: 'middle' });
     s += txt(500, 640, '넘친 요청은 입구에서 바로 503 · 2초 뒤 재시도', { size: 24, w: 500, fill: 'muted', anchor: 'middle' });
     return s;
   });
