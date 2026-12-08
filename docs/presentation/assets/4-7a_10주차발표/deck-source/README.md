@@ -1,6 +1,6 @@
-# 8주차 발표 덱 — 생성 소스
+# 10주차 발표 덱 — 생성 소스
 
-8주차 진행 발표(2026-10-26 ~ 11-02) 덱(Slides 아티팩트)을 만드는 스크립트다. 구성안은 상위 문서 `4-7a_8주차발표_슬라이드구성.md`.
+10주차 진행 발표(2026-10-26 ~ 11-02) 덱(Slides 아티팩트)을 만드는 스크립트다. 구성안은 상위 문서 `4-7a_10주차발표_슬라이드구성.md`.
 
 - **게시된 덱:** https://claude.ai/artifact/YS4CX2S87R882cwTdjPxzZ (2026-11-02 게시, 17장, 비공개 — 공유는 소유자가 Share 메뉴에서 바꾼다)
 
@@ -25,7 +25,7 @@ node viz/deck48.js deck-out    # 끝에 린트(24px·<text>·SVG 52KB·요소 20
 
 1. 빈 로컬 DB에 마이그레이션 → `apps/api`에서 `npm run seed:demo`(시연 데이터의 기존 지점은 "계약서 미등록"으로 시작한다).
 2. `npm run dev:api` · `npm run dev:web`.
-3. 저장소 루트에서 `node docs/presentation/assets/4-7a_8주차발표/deck-source/capture/capture.cjs docs/presentation/assets/4-7a_8주차발표/deck-source/screenshots`(브라우저 경로는 `PW_CHROMIUM_PATH`). 스크립트가 본사(정하늘) 데모 버튼으로 로그인해, 마포점 1회차에 샘플 계약서를 올리고 새 계약서로 갱신(2회차 2026-12-08 ~ 2028-12-07)한 뒤 계약 정보 영역을 찍는다 — 실제 API 조작이므로 다시 찍으려면 시연 데이터를 다시 얹는다.
+3. 저장소 루트에서 `node docs/presentation/assets/4-7a_10주차발표/deck-source/capture/capture.cjs docs/presentation/assets/4-7a_10주차발표/deck-source/screenshots`(브라우저 경로는 `PW_CHROMIUM_PATH`). 스크립트가 본사(정하늘) 데모 버튼으로 로그인해, 마포점 1회차에 샘플 계약서를 올리고 새 계약서로 갱신(2회차 2026-12-08 ~ 2028-12-07)한 뒤 계약 정보 영역을 찍는다 — 실제 API 조작이므로 다시 찍으려면 시연 데이터를 다시 얹는다.
 
 ## 알려진 한계
 

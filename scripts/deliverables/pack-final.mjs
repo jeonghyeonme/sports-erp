@@ -1,5 +1,8 @@
 // 최종 제출 폴더 조립 — 중간 제출(pack-midterm.mjs, D67)과 같은 모양: 한 폴더에 모으고 압축은 사용자가 한다.
 //   node scripts/deliverables/pack-final.mjs [출력 폴더]   → 기본 ./최종제출 (저장소에는 올리지 않는다 — .gitignore)
+// 2026-12-08: 중간 제출 때 실제로 낸 모양(주차별 N주차_발표자료.pdf, 산출물 04_01~04_05)을 따른다(log/260).
+//   node scripts/deliverables/pack-final.mjs [출력 폴더] --midterm <중간제출 폴더>
+//     → 중간 제출 때 낸 1~6주차 발표자료 PDF와 중간보고서 PDF를 그 폴더(압축을 푼 것)에서 가져온다(없으면 안내 파일에 주소만).
 //   node scripts/deliverables/pack-final.mjs <이미 만든 폴더> --outputs-only
 //     → 02·04와 README.txt만 다시 만든다. 사용자가 PDF를 채운 01(최종 보고서)·03(주차별 발표자료)은 건드리지 않는다.
 // 저장소에 있는 것(산출물, RFP 이행 증빙, 부하 측정 원본, 시연 문서, 1주차 PPT)은 복사한다. 아티팩트로만 있는 발표 덱은
@@ -15,7 +18,10 @@ const SRC = join(ROOT, 'docs/deliverables');
 const PRES = join(ROOT, 'docs/presentation');
 const args = process.argv.slice(2);
 const OUTPUTS_ONLY = args.includes('--outputs-only');
-const OUT = args.find((a) => !a.startsWith('--')) ?? join(ROOT, '최종제출');
+const mi = args.indexOf('--midterm');
+const MIDTERM = mi >= 0 ? args[mi + 1] : null;
+const OUT = args.find((a, i) => !a.startsWith('--') && i !== mi + 1) ?? join(ROOT, '최종제출');
+if (mi >= 0 && !MIDTERM) throw new Error('--midterm 뒤에 중간 제출 폴더(압축을 푼 것)를 준다');
 
 const DIRS = {
   report: '01_최종보고서',
@@ -23,9 +29,13 @@ const DIRS = {
   weekly: '03_주차별발표자료',
   outputs: '04_산출물',
 };
+// 산출물 폴더 — 중간 제출 때 실제로 낸 이름(04_01_ERP 앱 …)을 따른다. 과업4 매뉴얼은 04_05에 함께(중간 제출과 같다).
+const FOLDER = ['04_01_ERP 앱', '04_02_경영관리현황분석', '04_03_개발작업계획서', '04_04_단계별개발진행보고서', '04_05_사용교육자료', '04_05_사용교육자료'];
+if (FOLDER.length !== GROUPS.length) throw new Error('submission-groups.mjs의 GROUPS가 바뀌었다 — FOLDER를 맞춘다');
+const FINAL_GROUPS = GROUPS.map((g, i) => [FOLDER[i], ...g.slice(1)]);
 const OUTPUTS = GROUPS.flatMap((g) => g[4]);
 const EVIDENCE = 'RFP이행증빙.pdf';
-const EXTRA_OUTPUTS = [['교육자료_빠른시작.docx', '산출물5_사용교육자료']]; // PDF의 편집용 원본도 같이 둔다
+const EXTRA_OUTPUTS = []; // 중간 제출처럼 교육 자료는 PDF만
 const REPO = 'https://github.com/jeonghyeonme/sports-erp';
 const DEMO = 'https://sports-erp-api-gateway.01-beauty-minimal.workers.dev';
 
@@ -40,21 +50,23 @@ const EVIDENCE_FILES = [
 // 14주차(최종) 발표 시연에서 올린 문서(저장소에 있음) — 증빙자료에 둔다
 const DEMO_FILES = ['송파점_위탁운영계약서_2회차_시연용.pdf', '송파점_해지합의서_시연용.pdf'].map((n) => [
   join(PRES, 'assets/4-11_최종발표/demo-files', n), `14주차_시연에_쓴_문서/${n}`]);
-// 주차별 발표 — [이름, 날짜, 아티팩트 주소 또는 저장소 파일]
+// 주차별 발표 — [주차, 날짜, 출처]. 7~9주차는 중간고사 기간이라 주차 발표가 없고 중간보고서로 냈다(사용자, 2026-12-08).
+// 출처: midterm = 중간 제출 폴더의 03_주차별발표자료 안 파일 이름(--midterm으로 가져온다), url = 아티팩트(사용자가 PDF로 내보냄)
 const WEEKLY = [
-  ['1주차', '9/7', { file: join(PRES, 'assets/4-1_1주차발표/1주차발표_2026-09-07.pptx'), as: '01_1주차_발표자료.pptx' }],
-  ['2주차', '9/14', 'https://claude.ai/code/artifact/cea04fa5-eabc-4b78-a55b-838a5da1a402'],
-  ['3주차', '9/21', 'https://claude.ai/artifact/GBiFad42sswiYAs82BUqLU'],
-  ['4주차', '9/28', 'https://claude.ai/artifact/HGeWH6auvL1k9TjjCo31Hk'],
-  ['종합', '10/5', 'https://claude.ai/artifact/M6jdRHTH54pfGy884PiyxG'],
-  ['6주차', '10/11', 'https://claude.ai/artifact/Tk7TD8yx1bWthxvGsVHxpQ'],
-  ['중간보고서', '10/19', 'https://claude.ai/artifact/M2NBGeZcaBdTgkT1msjwQb'],
-  ['8주차', '11/2', 'https://claude.ai/artifact/YS4CX2S87R882cwTdjPxzZ'],
-  ['11주차', '11/9', 'https://claude.ai/artifact/XVecKCuRR2Js23EYSAgDVk'],
-  ['12주차', '11/16', 'https://claude.ai/artifact/XE6YHQsgbGyPxvbKt4vbM2'],
-  ['13주차', '11/23', 'https://claude.ai/artifact/SsVt82tXqZVNUrigqD5WuG'],
-  ['14주차_최종발표', '12/1주', 'https://claude.ai/artifact/DHahy8x9CNFNsGn5m8qMhB'],
+  [1, '9/7', { midterm: '1주차_발표자료.pdf', url: '저장소 docs/presentation/assets/4-1_1주차발표/1주차발표_2026-09-07.pptx' }],
+  [2, '9/14', { midterm: '2주차_발표자료.pdf', url: 'https://claude.ai/code/artifact/cea04fa5-eabc-4b78-a55b-838a5da1a402' }],
+  [3, '9/21', { midterm: '3주차_발표자료.pdf', url: 'https://claude.ai/artifact/GBiFad42sswiYAs82BUqLU' }],
+  [4, '9/28', { midterm: '4주차_발표자료.pdf', url: 'https://claude.ai/artifact/HGeWH6auvL1k9TjjCo31Hk' }],
+  [5, '10/5 종합', { midterm: '5주차_발표자료.pdf', url: 'https://claude.ai/artifact/M6jdRHTH54pfGy884PiyxG' }],
+  [6, '10/11', { midterm: '6주차_발표자료.pdf', url: 'https://claude.ai/artifact/Tk7TD8yx1bWthxvGsVHxpQ' }],
+  [10, '11/2', { url: 'https://claude.ai/artifact/YS4CX2S87R882cwTdjPxzZ' }],
+  [11, '11/9', { url: 'https://claude.ai/artifact/XVecKCuRR2Js23EYSAgDVk' }],
+  [12, '11/16', { url: 'https://claude.ai/artifact/XE6YHQsgbGyPxvbKt4vbM2' }],
+  [13, '11/23', { url: 'https://claude.ai/artifact/SsVt82tXqZVNUrigqD5WuG' }],
+  [14, '최종 발표', { url: 'https://claude.ai/artifact/DHahy8x9CNFNsGn5m8qMhB' }],
 ];
+const MIDTERM_REPORT = { midterm: join('01_중간보고서', '중간보고서.pdf'), url: 'https://claude.ai/artifact/M2NBGeZcaBdTgkT1msjwQb' };
+const weeklyName = (w) => `${w}주차_발표자료.pdf`;
 // 최종 보고서 덱(구성안 docs/presentation/4-12_최종보고서_슬라이드구성.md) — 만든 뒤 주소를 넣는다
 const REPORT_DECK = '(제작 중 — 주소는 구성안 4-12)';
 
@@ -62,10 +74,10 @@ const REPORT_DECK = '(제작 중 — 주소는 구성안 4-12)';
 const need = [
   ...[EVIDENCE, ...OUTPUTS.map(([n]) => n), ...EXTRA_OUTPUTS.map(([n]) => n)].map((n) => join(SRC, n)),
   ...EVIDENCE_FILES.map(([p]) => p), ...DEMO_FILES.map(([p]) => p),
-  ...WEEKLY.filter(([, , s]) => typeof s === 'object').map(([, , s]) => s.file),
+  ...(MIDTERM ? [...WEEKLY.filter(([, , s]) => s.midterm).map(([, , s]) => join(MIDTERM, '03_주차별발표자료', s.midterm)), join(MIDTERM, MIDTERM_REPORT.midterm)] : []),
 ];
 for (const p of need) if (!existsSync(p)) throw new Error(`없음: ${p} — 생성기를 먼저 돌리거나 경로를 고친다`);
-const known = new Set([EVIDENCE, ...OUTPUTS.map(([n]) => n), ...EXTRA_OUTPUTS.map(([n]) => n)]);
+const known = new Set([EVIDENCE, ...OUTPUTS.map(([n]) => n), '교육자료_빠른시작.docx']); // docx는 교육 자료 PDF의 편집용 원본 — 묶음에는 PDF만
 const unknown = readdirSync(SRC, { withFileTypes: true }).filter((e) => e.isFile() && !known.has(e.name)).map((e) => e.name);
 if (unknown.length) throw new Error(`목록에 없는 산출물: ${unknown.join(', ')} — submission-groups.mjs에 넣을지 정한다`);
 
@@ -100,14 +112,14 @@ ${EVIDENCE_FILES.map(([, rel, d]) => `- ${rel}\n    ${d}`).join('\n')}
 부하 측정 숫자의 해석(실제 처리량 역산 등)은 14주차(최종) 발표 덱 "넘치면 빨리 거절하고 곧 돌아온다" 장과 노트에 있다.
 `);
 // 04 산출물
-for (const [dir, , , , files] of GROUPS) for (const [n] of files) put(join(SRC, n), DIRS.outputs, join(dir, n));
+for (const [dir, , , , files] of FINAL_GROUPS) for (const [n] of files) put(join(SRC, n), DIRS.outputs, join(dir, n));
 for (const [n, dir] of EXTRA_OUTPUTS) put(join(SRC, n), DIRS.outputs, join(dir, n));
 writeFileSync(join(OUT, DIRS.outputs, '읽어보기.txt'), `제안요청서 산출물 표(p.7)의 항목마다 한 폴더로 묶었다. 폴더 이름의 번호가 RFP의 산출물 번호다.
 상태: 완료 = RFP가 말한 것을 그대로 했다 · 조정 = 결과는 냈고 방식을 바꿨다 · 제외 = 의도적으로 하지 않았다.
 
-${GROUPS.map(([dir, rfp, st, note, files]) => `${dir}\n  RFP   ${rfp}\n  상태  ${st}\n  ${note}\n${files.map(([n, d]) => `  - ${n} — ${d}`).join('\n')}`).join('\n\n')}
+${FINAL_GROUPS.map(([dir, rfp, st, note, files]) => `${dir}\n  RFP   ${rfp}\n  상태  ${st}\n  ${note}\n${files.map(([n, d]) => `  - ${n} — ${d}`).join('\n')}`).join('\n\n')}
 
-산출물5에는 교육 자료 PDF와 함께 편집용 원본(교육자료_빠른시작.docx)도 넣었다.
+04_05에는 교육 자료와 과업4의 사용자 매뉴얼을 함께 넣었다(중간 제출과 같다).
 `);
 
 const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
@@ -131,11 +143,12 @@ ${DIRS.evidence}
   읽어보기.txt — 저장소에서 확인할 수 있는 근거(소스, 자동 테스트, 결정·진행 기록)의 위치.
 
 ${DIRS.weekly}
-  1주차(9/7)부터 14주차(최종 발표)까지 발표에 실제로 쓴 자료(중간보고서 포함, ${WEEKLY.length}개).
+  1주차(9/7)부터 14주차(최종 발표)까지 발표에 실제로 쓴 자료 ${WEEKLY.length}개.
+  7~9주차는 중간고사 기간이라 주차 발표 대신 중간보고서를 냈다 — 중간보고서.pdf로 함께 넣었다.
 
 ${DIRS.outputs} — 제안요청서 산출물 표(p.7)의 항목마다 한 폴더(+ 과업4 매뉴얼).
   [ ] 안은 RFP 이행 증빙의 조항 번호와 이행 상태다.
-${GROUPS.map(([dir, rfp, st, , files]) => `  ${dir}/   [${st}]\n      ${rfp}\n${files.map(([n]) => `      - ${n}`).join('\n')}`).join('\n')}
+${FINAL_GROUPS.map(([dir, rfp, st, , files]) => `  ${dir}/   [${st}]\n      ${rfp}\n${files.map(([n]) => `      - ${n}`).join('\n')}`).join('\n')}
 
 ────────────────────────────────────────
 직접 써 보기(시연용 — 실제 운영 서비스가 아니다)
@@ -158,15 +171,17 @@ writeFileSync(join(OUT, DIRS.report, '여기에_넣을_것.txt'), `최종 보고
 덱: ${REPORT_DECK} (Share › Export › PDF)
 다 넣었으면 이 파일은 지운다.
 `);
-// 03 주차별 — 저장소에 있는 것은 복사, 아티팩트는 사용자가 내보낸다
-const weeklyFile = (i, name) => `${String(i + 1).padStart(2, '0')}_${name}_발표자료.pdf`;
-WEEKLY.forEach(([name, , s]) => { if (typeof s === 'object') put(s.file, DIRS.weekly, s.as); });
-writeFileSync(join(OUT, DIRS.weekly, '여기에_넣을_것.txt'), `발표에 쓴 덱을 PDF로 내보내 아래 파일 이름으로 넣는다(Share › Export › PDF).
-${WEEKLY.map(([name, date, s], i) => typeof s === 'object'
-  ? `  ${s.as}  ← 이미 넣음(${name} ${date}, 당시 PPT)`
-  : `  ${weeklyFile(i, name)}  ← ${name}(${date})  ${s}`).join('\n')}
-다 넣었으면 이 파일은 지운다.
-`);
+// 03 주차별 — --midterm이면 중간 제출 때 낸 PDF를 가져오고, 나머지는 아티팩트를 사용자가 PDF로 내보낸다
+const todo = [];
+for (const [w, date, s] of WEEKLY) {
+  if (MIDTERM && s.midterm) put(join(MIDTERM, '03_주차별발표자료', s.midterm), DIRS.weekly, weeklyName(w));
+  else todo.push(`  ${weeklyName(w)}  ← ${w}주차(${date})  ${s.url}${s.midterm ? '  (중간 제출 폴더에 이미 있음)' : ''}`);
+}
+if (MIDTERM) put(join(MIDTERM, MIDTERM_REPORT.midterm), DIRS.weekly, '중간보고서.pdf');
+else todo.push(`  중간보고서.pdf  ← 7~9주차(중간고사)  ${MIDTERM_REPORT.url}  (중간 제출 폴더 01_중간보고서에 이미 있음)`);
+writeFileSync(join(OUT, DIRS.weekly, '여기에_넣을_것.txt'), todo.length
+  ? `발표에 쓴 덱을 PDF로 내보내 아래 파일 이름으로 넣는다(Share › Export › PDF).\n${todo.join('\n')}\n다 넣었으면 이 파일은 지운다.\n`
+  : '모두 넣었다 — 이 파일은 지운다.\n');
 console.log(`작성: ${OUT}`);
-console.log(`  ${DIRS.evidence}/ ${EVIDENCE_FILES.length + DEMO_FILES.length}개, ${DIRS.weekly}/ 1주차 PPT, ${DIRS.outputs}/ ${GROUPS.length}개 폴더 ${OUTPUTS.length + EXTRA_OUTPUTS.length}개 파일, README.txt`);
-console.log(`  사용자가 채울 곳: ${DIRS.report}/ (최종보고서.pdf), ${DIRS.weekly}/ (아티팩트 덱 ${WEEKLY.filter(([, , s]) => typeof s !== 'object').length}개 PDF)`);
+console.log(`  ${DIRS.evidence}/ ${EVIDENCE_FILES.length + DEMO_FILES.length}개, ${DIRS.weekly}/ ${MIDTERM ? '중간 제출 PDF 7개' : '없음'}, ${DIRS.outputs}/ ${new Set(FOLDER).size}개 폴더 ${OUTPUTS.length + EXTRA_OUTPUTS.length}개 파일, README.txt`);
+console.log(`  사용자가 채울 곳: ${DIRS.report}/ (최종보고서.pdf), ${DIRS.weekly}/ (${todo.length}개 PDF)`);
