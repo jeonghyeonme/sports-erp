@@ -9,6 +9,10 @@
 [![PostgreSQL](https://img.shields.io/badge/DB-PostgreSQL-4169E1?logo=postgresql&logoColor=white)](docker-compose.yml)
 [![License](https://img.shields.io/badge/license-Portfolio--only-lightgrey)](#license)
 
+**바로 보기**: [관리자 웹](https://sports-erp-api-gateway.moen-studio.workers.dev) · [회원 모바일 웹](https://sports-erp-api-gateway.moen-studio.workers.dev/m/) — 로그인 화면의 데모 계정 버튼으로 들어갈 수 있습니다(데이터는 모두 가상).
+
+![본사 관리자 대시보드 — 지점 5곳의 계약 상태와 처리 대기 업무](docs/presentation/assets/4-7_중간발표/deck-source/screenshots/scn-hq-dashboard.png)
+
 **📊 [최종 발표 자료 보기](https://claude.ai/artifact/DHahy8x9CNFNsGn5m8qMhB)** — 사업 구조 · RFP 핵심과 구조 · 시연 · 결과(13장). 주차별 발표는 [발표 자료](#발표-자료-presentation) 표에 있습니다.
 
 **📄 산출물(원본 RFP 대응) 8종** — 제안서 · 요구사항·데이터 정의서 · 아키텍처 설계서 · 사용자 매뉴얼 · 진행 보고서 5부 · 교육 자료 · RFP 이행 증빙 — 목록은 [원본 RFP 산출물 제출본](#원본-rfp-산출물-제출본-deliverables) 참고
@@ -24,6 +28,18 @@
 - 실 PG 대신 **모의 결제 모듈**로 재현한 결제 상태 전이(대기→승인→환불)
 - 시설별 **혼잡도 5단계 게시**(진행 중 강습 예약 + 현장 인원 입력으로 자동 판정, ADR-FAC-05)
 - 위탁계약 회차·상태에 따라 현장 업무가 열리고 닫히는 **계약 순환**(갱신 리포트·해지 합의서, D68~D71·D81)
+
+## 어떻게 만들었나
+
+기획부터 배포까지 Claude Code와 함께 진행했습니다. 무엇을 만들고 뺄지는 직접 정하고, 구현은 Claude Code에 맡긴 뒤 테스트와 실제 화면으로 확인했습니다. 2026년 9월부터 12월까지 짧은 주기로 동작하는 결과를 발표하고, 써 보며 찾은 점을 다음 작업에 반영했습니다.
+
+| 문제 | 판단 | 결과 | 기록 |
+|---|---|---|---|
+| 계약서 내용을 시스템에 어떻게 옮길까 | OCR·AI 자동 인식을 빼고, 올린 계약서를 보며 직접 입력하기로 함(더 확실하고 안전) | 갱신할 때마다 계약서를 붙여 회차로 쌓고, 해지 합의서가 있어야 종료 확정 | [D69](docs/decisions/D69.md) |
+| 계약 갱신도 동시에 처리하면 꼬이지 않을까 | 결제·예약에서 겪은 문제를 근거로 쓰기 기능 전체를 점검 | 빈틈 세 곳을 찾아 수정. 새 동시성 테스트로 고치기 전 실패, 고친 뒤 통과를 확인 | [D70](docs/decisions/D70.md) |
+| 자주 하는 일이 몇 번 눌러야 끝나나 | 작업 20개의 단계 수를 먼저 재고 줄일 곳을 고름 | 회원 찾기 4 → 2단계, PT 횟수 차감 6 → 3단계 | [D72](docs/decisions/D72.md) |
+
+**확인한 것** — API 테스트 682건(실제 DB 사용, 2026-11-30), 화면 자동 테스트 36건, 운영 서버 부하 테스트(초당 50건에서 95%가 약 69ms 안에 응답, 2026-11-22). 수치의 조건은 [STATUS](docs/STATUS.md)에 있습니다.
 
 ## 기술 스택
 
@@ -161,10 +177,11 @@ npm run dev:web     # http://localhost:5173
 - [x] 9개 도메인 API + 관리자 웹 화면, 실DB(Prisma·Supabase) 전환(D26~D36)
 - [x] 회원 모바일 웹(로그인·예약·모의 결제·공지·혼잡도·내 정보·가입/연동, D41)
 - [x] 배포: Cloudflare Worker + AWS Lambda + Supabase, 운영 k6 실측(D42·D50)
-- [x] RFP 충족률 59/59 = 100%(해당 없음 10·의도적 제외 3을 분모에서 뺌, [D82](docs/decisions/D82.md) — 요구사항추적표 §3)
+- [x] RFP 72개 조항 중 59개 구현·조정(나머지는 해당 없음 10·의도적 제외 3, [D82](docs/decisions/D82.md) — 요구사항추적표 §3)
 - [x] 시연 데이터 고밀도화(계약 상태별 5곳, D58)
 - [x] 산출물 8종·최종 발표
-- [ ] 최종 제출(제출 조건 확정 뒤) · 원격 작업 브랜치 정리 · `dev` → `main` 병합(완성본, D39)
+- [x] `dev` → `main` 병합(완성본, 2026-12-08, D39)
+- [ ] 최종 제출(제출 조건 확정 뒤) · 원격 작업 브랜치 정리
 
 ## License
 
